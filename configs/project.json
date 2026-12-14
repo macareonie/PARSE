@@ -1,0 +1,7 @@
+{
+  "random_seed": 42,
+  "project_name": "PARSE",
+  "rating_threshold": 8,
+  "secondaty_rating_threshold": 7,
+  "top_k": 5
+}
