@@ -8,6 +8,12 @@ import pandas as pd
 import requests
 
 from .parse_mal_export import parse_mal_export
+from .franchise import (
+    filter_holdout_relations,
+    prepare_processed_titles,
+    remove_holdout_rows,
+    standardize_columns,
+)
 
 
 API_URL = "https://graphql.anilist.co"
@@ -351,9 +357,14 @@ def build_processed_tables(
         validate="one_to_one",
     )
     relations = pd.DataFrame(relation_rows, columns=RELATION_COLUMNS)
+    relations = filter_holdout_relations(relations, metadata)
+    titles = prepare_processed_titles(titles, relations, metadata)
+    relations = standardize_columns(relations)
 
     processed_dir = Path(processed_dir)
     processed_dir.mkdir(parents=True, exist_ok=True)
+    if not suffix:
+        titles = remove_holdout_rows(titles, processed_dir)
     output_paths = [
         (titles, processed_dir / f"rated_titles{suffix}.parquet"),
         (relations, processed_dir / f"title_relations{suffix}.parquet"),

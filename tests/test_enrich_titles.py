@@ -183,12 +183,12 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
     result = enrich_rated_titles(xml_path, tmp_path, limit=1)
 
     titles, relations = result
-    assert titles.loc[0, "Genres"] == ["Drama"]
-    assert "isGeneralSpoiler" not in repr(titles.loc[0, "Tags"])
-    assert "Relations" not in titles.columns
+    assert titles.loc[0, "genres"] == ["Drama"]
+    assert "isGeneralSpoiler" not in repr(titles.loc[0, "tags"])
+    assert "relations" not in titles.columns
     assert relations.empty
     assert pd.read_parquet(tmp_path / "processed" / "rated_titles_sample.parquet").loc[
-        0, "AniList ID"
+        0, "anilist_id"
     ] == 10
     assert (tmp_path / "interim" / "mal_rated_titles_sample.parquet").exists()
     assert (tmp_path / "raw" / "anilist" / "mal_123.json").exists()
@@ -205,6 +205,7 @@ def test_builds_compact_titles_and_anime_relations(tmp_path):
         [
             {
                 "MAL ID": 123,
+                "AniList ID": 10,
                 "AniList Match Found": True,
                 "Genres": ["Drama"],
                 "Tags": [
@@ -244,6 +245,7 @@ def test_builds_compact_titles_and_anime_relations(tmp_path):
             },
             {
                 "MAL ID": 456,
+                "AniList ID": 20,
                 "AniList Match Found": True,
                 "Genres": [],
                 "Tags": [],
@@ -254,20 +256,22 @@ def test_builds_compact_titles_and_anime_relations(tmp_path):
 
     titles, relations = build_processed_tables(ratings, metadata, tmp_path)
 
-    current = titles.loc[titles["MAL ID"] == 123].iloc[0]
-    assert current["Tags"] == ["Time Travel"]
-    assert current["Prequel MAL IDs"] == [456]
-    assert current["Has Prequel"]
-    assert "Relations" not in titles.columns
-    assert "isGeneralSpoiler" not in repr(current["Tags"])
+    current = titles.loc[titles["mal_id"] == 123].iloc[0]
+    assert current["tags"] == []
+    assert current["prequel_anilist_id"] == 20
+    assert current["is_sequel"]
+    assert "has_prequel" not in titles.columns
+    assert "prequel_mal_ids" not in titles.columns
+    assert "status" not in titles.columns
+    assert "isGeneralSpoiler" not in repr(current["tags"])
     assert len(relations) == 2
-    assert set(relations["Relation Type"]) == {"PREQUEL", "SIDE_STORY"}
+    assert set(relations["relation_type"]) == {"PREQUEL", "SIDE_STORY"}
     assert relations.loc[
-        relations["Relation Type"] == "PREQUEL", "Prequel Rated Score"
+        relations["relation_type"] == "PREQUEL", "prequel_rated_score"
     ].iloc[0] == 9
     assert pd.isna(
         relations.loc[
-            relations["Relation Type"] == "SIDE_STORY", "Prequel Rated Score"
+            relations["relation_type"] == "SIDE_STORY", "prequel_rated_score"
         ].iloc[0]
     )
     assert pd.read_parquet(tmp_path / "title_relations.parquet").shape[0] == 2
@@ -293,9 +297,9 @@ def test_prequel_flag_does_not_depend_on_related_mal_id(tmp_path):
 
     titles, relations = build_processed_tables(ratings, metadata, tmp_path)
 
-    assert titles.loc[0, "Has Prequel"]
-    assert titles.loc[0, "Prequel MAL IDs"] == []
-    assert pd.isna(relations.loc[0, "Related MAL ID"])
+    assert titles.loc[0, "is_sequel"]
+    assert pd.isna(titles.loc[0, "prequel_anilist_id"])
+    assert pd.isna(relations.loc[0, "related_mal_id"])
 
 
 def test_pipeline_logs_missing_match_once_when_using_cache(tmp_path, monkeypatch):
@@ -362,7 +366,7 @@ def test_pipeline_logs_request_failure_and_still_saves_results(tmp_path, monkeyp
     titles, _ = enrich_rated_titles(xml_path, tmp_path, limit=1)
 
     assert len(calls) == 3
-    assert not titles.loc[0, "AniList Match Found"]
+    assert not titles.loc[0, "anilist_match_found"]
     failures = (tmp_path / "interim" / "anilist_failures.jsonl").read_text()
     assert "offline" in failures
     assert (tmp_path / "processed" / "rated_titles_sample.parquet").exists()

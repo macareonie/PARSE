@@ -1,6 +1,6 @@
 # Dataset analysis
 
-Source: `data/processed/rated_titles.parquet` (383 rated titles).
+Source: `data/processed/rated_titles.parquet` (349 rated titles).
 
 ## 1. Title counts
 
@@ -8,12 +8,12 @@ Source: `data/processed/rated_titles.parquet` (383 rated titles).
 
 | Format | Titles |
 | --- | --- |
-| TV | 312 |
-| MOVIE | 28 |
-| ONA | 21 |
+| TV | 282 |
+| MOVIE | 27 |
+| ONA | 19 |
 | TV_SHORT | 9 |
 | OVA | 9 |
-| SPECIAL | 4 |
+| SPECIAL | 3 |
 
 ### By release year
 
@@ -40,18 +40,15 @@ Source: `data/processed/rated_titles.parquet` (383 rated titles).
 | 2021 | 20 |
 | 2022 | 19 |
 | 2023 | 22 |
-| 2024 | 20 |
-| 2025 | 11 |
-| 2026 | 3 |
 
 ### By release season
 
 | Season | Titles |
 | --- | --- |
-| FALL | 113 |
-| SPRING | 95 |
-| SUMMER | 89 |
-| WINTER | 85 |
+| FALL | 107 |
+| SPRING | 83 |
+| SUMMER | 81 |
+| WINTER | 77 |
 | Unknown | 1 |
 
 ## 2. Score distribution by release year
@@ -83,9 +80,6 @@ drift. Interpret years with few titles cautiously.
 | 2021 | 0 | 6 | 12 | 1 | 1 | 0 | 6.85 | 7.0 |
 | 2022 | 0 | 1 | 14 | 4 | 0 | 0 | 7.16 | 7.0 |
 | 2023 | 1 | 2 | 10 | 8 | 1 | 0 | 7.27 | 7.0 |
-| 2024 | 2 | 5 | 10 | 1 | 2 | 0 | 6.8 | 7.0 |
-| 2025 | 0 | 3 | 2 | 3 | 3 | 0 | 7.55 | 8.0 |
-| 2026 | 0 | 0 | 0 | 3 | 0 | 0 | 8.0 | 8.0 |
 
 ## 3. Liked titles by year
 
@@ -114,9 +108,6 @@ The project defines `liked = 1` as a score of 8 or higher (`Score >= 8`).
 | 2021 | 2 | 20 | 10.0% |
 | 2022 | 4 | 19 | 21.1% |
 | 2023 | 9 | 22 | 40.9% |
-| 2024 | 3 | 20 | 15.0% |
-| 2025 | 6 | 11 | 54.5% |
-| 2026 | 3 | 3 | 100.0% |
 
 ## 4. TV-only counts and liked titles by release year
 
@@ -142,9 +133,6 @@ The project defines `liked = 1` as a score of 8 or higher (`Score >= 8`).
 | 2021 | 13 | 0 | 0.0% |
 | 2022 | 17 | 4 | 23.5% |
 | 2023 | 17 | 6 | 35.3% |
-| 2024 | 18 | 2 | 11.1% |
-| 2025 | 9 | 5 | 55.6% |
-| 2026 | 3 | 3 | 100.0% |
 
 ## 5. Eligible tags per TV title by release year
 
@@ -174,9 +162,6 @@ the evaluation population.
 | 2021 | 13 | 162 | 12.46 | 12.0 |
 | 2022 | 17 | 243 | 14.29 | 14.0 |
 | 2023 | 17 | 246 | 14.47 | 15.0 |
-| 2024 | 18 | 215 | 11.94 | 13.0 |
-| 2025 | 9 | 133 | 14.78 | 14.0 |
-| 2026 | 3 | 43 | 14.33 | 16.0 |
 
 ### Winter 2027 tag counts
 
@@ -184,7 +169,7 @@ the evaluation population.
 | --- | --- | --- | --- |
 | 66 | 218 | 3.3 | 2.5 |
 
-Rated TV titles average 12.55 eligible tags per show, compared
+Rated TV titles average 12.50 eligible tags per show, compared
 with 3.30 for the current Winter 2027 snapshot.
 The lower seasonal count is consistent with tags being added after airing, but
 is not proof of that effect because the populations differ in release date and
@@ -192,10 +177,10 @@ metadata maturity.
 
 ## 6. Prequel coverage
 
-- Titles with a prequel: 171
-- Rated prequel relationships: 129
-- Distinct prequel titles that were rated: 129
-- Anime prequel relationships found: 178
+- Titles with a prequel: 157
+- Rated prequel relationships: 116
+- Distinct prequel titles that were rated: 116
+- Anime prequel relationships found: 163
 
 ## 7. Missing values by field
 
@@ -203,28 +188,30 @@ Empty strings and empty lists count as missing, alongside null values.
 
 | Field | Missing | Total | Missing Share |
 | --- | --- | --- | --- |
-| MAL ID | 0 | 383 | 0.0% |
-| Title | 0 | 383 | 0.0% |
-| Type | 0 | 383 | 0.0% |
-| Episode Count | 0 | 383 | 0.0% |
-| Score | 0 | 383 | 0.0% |
-| Status | 0 | 383 | 0.0% |
-| AniList Match Found | 0 | 383 | 0.0% |
-| AniList ID | 0 | 383 | 0.0% |
-| AniList Format | 0 | 383 | 0.0% |
-| Source | 0 | 383 | 0.0% |
-| AniList Episode Count | 0 | 383 | 0.0% |
-| Genres | 0 | 383 | 0.0% |
-| Tags | 0 | 383 | 0.0% |
-| Studios | 1 | 383 | 0.3% |
-| Release Date | 0 | 383 | 0.0% |
-| Season | 1 | 383 | 0.3% |
-| Season Year | 1 | 383 | 0.3% |
-| Synopsis | 0 | 383 | 0.0% |
-| Average Score | 0 | 383 | 0.0% |
-| Popularity | 0 | 383 | 0.0% |
-| Has Prequel | 0 | 383 | 0.0% |
-| Prequel MAL IDs | 212 | 383 | 55.4% |
+| mal_id | 0 | 349 | 0.0% |
+| title | 0 | 349 | 0.0% |
+| type | 0 | 349 | 0.0% |
+| episode_count | 0 | 349 | 0.0% |
+| score | 0 | 349 | 0.0% |
+| anilist_match_found | 0 | 349 | 0.0% |
+| anilist_id | 0 | 349 | 0.0% |
+| anilist_format | 0 | 349 | 0.0% |
+| source | 0 | 349 | 0.0% |
+| anilist_episode_count | 0 | 349 | 0.0% |
+| genres | 0 | 349 | 0.0% |
+| tags | 0 | 349 | 0.0% |
+| studios | 1 | 349 | 0.3% |
+| release_date | 0 | 349 | 0.0% |
+| season | 1 | 349 | 0.3% |
+| season_year | 1 | 349 | 0.3% |
+| synopsis | 0 | 349 | 0.0% |
+| average_score | 0 | 349 | 0.0% |
+| popularity | 0 | 349 | 0.0% |
+| release_year | 0 | 349 | 0.0% |
+| eval_eligible | 0 | 349 | 0.0% |
+| franchise_id | 0 | 349 | 0.0% |
+| is_sequel | 0 | 349 | 0.0% |
+| prequel_anilist_id | 192 | 349 | 55.0% |
 
 ## 8. Titles that failed to match AniList
 

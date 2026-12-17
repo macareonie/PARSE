@@ -61,13 +61,48 @@ use `_sample` filenames. Failed requests and missing matches are recorded in
 run, while successful responses (including no-match responses) are loaded from
 cache.
 
-The interim metadata keeps full tags and relations. Processed title tags contain
-only tag names, and the title table summarizes prequels with `Has Prequel` and
-`Prequel MAL IDs`. The separate relation table retains anime-to-anime relations
-(including side stories) and adds `Prequel Rated Score` where the related title
-is one of your rated titles. Non-anime relations, such as manga adaptations,
-are excluded from that table. Keeping side stories there allows future
-franchise analysis without treating them as core features now.
+The interim metadata keeps full tags and relations. Processed tables use
+snake_case column names. Processed title tags contain only eligible tag names;
+prequel status is represented once by `is_sequel`, with `prequel_anilist_id`
+identifying a prequel when available. The separate relation table retains
+anime-to-anime relations (including side stories) and adds
+`prequel_rated_score` where the related title is one of your rated titles.
+Non-anime relations, such as manga adaptations, are excluded from that table.
+
+Refresh the processed title table from the saved interim metadata and relation
+table with:
+
+```powershell
+uv run python -m parse.data_prep.franchise
+```
+
+This adds `release_year`, `eval_eligible` (TV with a known release year),
+`franchise_id`, `is_sequel`, and `prequel_anilist_id`. Holdout titles from
+2024–2026 are removed from the development table, and their MAL IDs are frozen
+once in `data/processed/frozen_holdout_ids.csv`; do not open or use that file
+until final testing. Processed `tags` exclude spoilers, require AniList rank
+60 or higher, and are retained only when found in at least five rated titles
+across all formats. Raw and interim tag records remain unchanged.
+
+Rolling-origin splits are generated in memory from the development table:
+training includes all formats released before each test year, while test
+includes only `eval_eligible` titles from that year. The year is derived from
+`release_date`, not an existing `release_year` value. Default test years and
+frozen holdout years are configured in `configs/project.json`; requesting a
+holdout year as a test year raises an error.
+
+```python
+import pandas as pd
+
+from parse.evaluation.rolling_origin import rolling_origin_splits
+
+titles = pd.read_parquet("data/processed/rated_titles.parquet")
+for year, train, test in rolling_origin_splits(titles):
+    print(year, len(train), len(test))
+```
+
+Input MAL IDs must be unique. Each split also checks that its latest training
+release date precedes the earliest test release date.
 
 | Field                      | Why is this added                                                 | Known before airing    |
 | -------------------------- | ----------------------------------------------------------------- | ---------------------- |

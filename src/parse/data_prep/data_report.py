@@ -8,7 +8,9 @@ from .tags import MINIMUM_TAG_RANK, filtered_tag_names
 
 
 def _release_year(titles: pd.DataFrame) -> pd.Series:
-    return titles["Release Date"].astype("string").str.extract(r"^(\d{4})")[0]
+    if "release_year" in titles:
+        return titles["release_year"].astype("string")
+    return titles["release_date"].astype("string").str.extract(r"^(\d{4})")[0]
 
 
 def _markdown_table(frame: pd.DataFrame, index: bool = False) -> str:
@@ -51,7 +53,7 @@ def _missing(value: object) -> bool:
 def _failed_titles(data_dir: Path, titles: pd.DataFrame) -> pd.DataFrame:
     failure_path = data_dir / "interim" / "anilist_failures.jsonl"
     if not failure_path.exists():
-        return pd.DataFrame(columns=["MAL ID", "Title", "Reason"])
+        return pd.DataFrame(columns=["mal_id", "title", "reason"])
 
     failures = {}
     with failure_path.open(encoding="utf-8") as file:
@@ -69,20 +71,20 @@ def _failed_titles(data_dir: Path, titles: pd.DataFrame) -> pd.DataFrame:
             failures.setdefault(mal_id, set()).add(reason)
 
     unmatched = titles.loc[
-        titles["AniList Match Found"].ne(True),
-        ["MAL ID", "Title"],
+        titles["anilist_match_found"].ne(True),
+        ["mal_id", "title"],
     ]
     return pd.DataFrame(
         [
             {
-                "MAL ID": int(row["MAL ID"]),
-                "Title": row["Title"],
-                "Reason": "; ".join(sorted(failures.get(int(row["MAL ID"]), set())))
+                "mal_id": int(row["mal_id"]),
+                "title": row["title"],
+                "reason": "; ".join(sorted(failures.get(int(row["mal_id"]), set())))
                 or "No failure reason recorded",
             }
             for _, row in unmatched.iterrows()
         ],
-        columns=["MAL ID", "Title", "Reason"],
+        columns=["mal_id", "title", "reason"],
     )
 
 
@@ -102,20 +104,25 @@ def generate_data_report(
     year_counts = years.value_counts().sort_index().rename_axis("Release Year")
     score_by_year = titles.assign(**{"Release Year": years}).pivot_table(
         index="Release Year",
-        columns="Score",
-        values="MAL ID",
+        columns="score",
+        values="mal_id",
         aggfunc="count",
         fill_value=0,
     )
     score_summary = (
         titles.assign(**{"Release Year": years})
-        .groupby("Release Year", observed=True)["Score"]
+        .groupby("Release Year", observed=True)["score"]
         .agg(**{"Mean Score": "mean", "Median Score": "median"})
         .round(2)
     )
     score_by_year = score_by_year.join(score_summary)
     liked_by_year = (
-        titles.assign(**{"Release Year": years, "Liked (Score >= 8)": titles["Score"] >= 8})
+        titles.assign(
+            **{
+                "Release Year": years,
+                "Liked (Score >= 8)": titles["score"] >= 8,
+            }
+        )
         .groupby("Release Year", observed=True)["Liked (Score >= 8)"]
         .agg(["sum", "count"])
         .rename(columns={"sum": "Liked Titles", "count": "Total Titles"})
@@ -127,13 +134,13 @@ def generate_data_report(
         lambda value: f"{value:.1%}"
     )
 
-    tv_titles = titles.loc[titles["AniList Format"].eq("TV")].copy()
+    tv_titles = titles.loc[titles["anilist_format"].eq("TV")].copy()
     tv_years = _release_year(tv_titles).fillna("Unknown")
     tv_by_year = (
         tv_titles.assign(
             **{
                 "Release Year": tv_years,
-                "Liked (Score >= 8)": tv_titles["Score"] >= 8,
+                "Liked (Score >= 8)": tv_titles["score"] >= 8,
             }
         )
         .groupby("Release Year", observed=True)["Liked (Score >= 8)"]
@@ -148,7 +155,7 @@ def generate_data_report(
     interim_path = data_dir / "interim" / "anilist_metadata.parquet"
     interim_metadata = pd.read_parquet(interim_path)
     tags_by_mal_id = dict(zip(interim_metadata["MAL ID"], interim_metadata["Tags"]))
-    tv_titles["Eligible Tag Count"] = tv_titles["MAL ID"].map(
+    tv_titles["Eligible Tag Count"] = tv_titles["mal_id"].map(
         lambda mal_id: len(filtered_tag_names(tags_by_mal_id.get(mal_id, [])))
     )
     tags_by_year = (
@@ -165,10 +172,10 @@ def generate_data_report(
         .round(2)
     )
 
-    format_counts = titles["AniList Format"].fillna("Unknown").value_counts().rename_axis(
+    format_counts = titles["anilist_format"].fillna("Unknown").value_counts().rename_axis(
         "Format"
     ).to_frame("Titles")
-    season_counts = titles["Season"].fillna("Unknown").value_counts().rename_axis(
+    season_counts = titles["season"].fillna("Unknown").value_counts().rename_axis(
         "Season"
     ).to_frame("Titles")
 
@@ -185,12 +192,12 @@ def generate_data_report(
     missing.index.name = "Field"
     missing = missing.reset_index()
 
-    prequel_relations = relations.loc[relations["Relation Type"].eq("PREQUEL")]
-    prequel_titles = int(titles["Has Prequel"].fillna(False).sum())
+    prequel_relations = relations.loc[relations["relation_type"].eq("PREQUEL")]
+    prequel_titles = int(titles["is_sequel"].fillna(False).sum())
     rated_prequel_links = prequel_relations.loc[
-        prequel_relations["Prequel Rated Score"].notna()
+        prequel_relations["prequel_rated_score"].notna()
     ]
-    rated_prequel_titles = rated_prequel_links["Related MAL ID"].nunique()
+    rated_prequel_titles = rated_prequel_links["related_mal_id"].nunique()
     failed = _failed_titles(data_dir, titles)
 
     season = season.lower()
