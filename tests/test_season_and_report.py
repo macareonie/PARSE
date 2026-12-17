@@ -1,0 +1,161 @@
+import json
+
+import pandas as pd
+
+from parse.data_prep.data_report import generate_data_report
+from parse.data_prep.fetch_season import fetch_season
+
+
+def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch):
+    calls = []
+    pages = [
+        {
+            "data": {
+                "Page": {
+                    "pageInfo": {"hasNextPage": True},
+                    "media": [
+                        {
+                            "id": 1,
+                            "idMal": 11,
+                            "title": {"romaji": "Show One"},
+                            "format": "TV",
+                            "episodes": 12,
+                            "source": "MANGA",
+                            "genres": ["Drama"],
+                            "description": "Synopsis",
+                            "studios": {
+                                "edges": [{"node": {"name": "Studio One"}}]
+                            },
+                        }
+                    ],
+                }
+            }
+        },
+        {
+            "data": {
+                "Page": {
+                    "pageInfo": {"hasNextPage": False},
+                    "media": [
+                        {
+                            "id": 2,
+                            "idMal": None,
+                            "title": {"english": "Show Two"},
+                            "format": "TV",
+                            "episodes": None,
+                            "source": None,
+                            "genres": [],
+                            "description": None,
+                            "studios": {"edges": []},
+                        }
+                    ],
+                }
+            }
+        },
+    ]
+
+    def request(query, variables):
+        calls.append(variables)
+        page = variables["page"]
+        return json.dumps(pages[page - 1]), pages[page - 1]
+
+    monkeypatch.setattr("parse.data_prep.fetch_season._request_graphql", request)
+    monkeypatch.setattr("parse.data_prep.fetch_season.time.sleep", lambda _: None)
+
+    coverage = fetch_season(data_dir=tmp_path)
+
+    assert [call["page"] for call in calls] == [1, 2]
+    assert coverage["Title"].tolist() == ["Show One", "Show Two"]
+    assert coverage.loc[0, "Has Synopsis"]
+    assert not coverage.loc[1, "Has Episode Count"]
+    assert pd.read_csv(
+        tmp_path / "processed" / "winter_2027_feature_coverage.csv"
+    ).shape[0] == 2
+    summary = pd.read_csv(
+        tmp_path / "processed" / "winter_2027_feature_coverage_summary.csv"
+    )
+    assert summary.loc[summary["Feature"] == "Studio", "Share Filled"].iloc[0] == 0.5
+    raw = json.loads(
+        (tmp_path / "raw" / "anilist" / "season_winter_2027.json").read_text()
+    )
+    assert len(raw["pages"]) == 2
+    assert raw["pages"][0]["data"]["Page"]["media"][0]["id"] == 1
+
+
+def test_data_report_includes_requested_analysis_and_match_failures(tmp_path):
+    data_dir = tmp_path / "data"
+    processed = data_dir / "processed"
+    interim = data_dir / "interim"
+    processed.mkdir(parents=True)
+    interim.mkdir()
+    titles = pd.DataFrame(
+        [
+            {
+                "MAL ID": 1,
+                "Title": "Current",
+                "Type": "TV",
+                "Score": 8,
+                "AniList Match Found": True,
+                "AniList Format": "TV",
+                "Release Date": "2024-01-01",
+                "Season": "WINTER",
+                "Has Prequel": True,
+                "Genres": ["Drama"],
+                "Tags": ["Time Travel"],
+                "Studios": [{"name": "Studio"}],
+                "Synopsis": "A plot.",
+                "Source": "MANGA",
+            },
+            {
+                "MAL ID": 2,
+                "Title": "Missing Match",
+                "Type": "TV",
+                "Score": 6,
+                "AniList Match Found": False,
+                "AniList Format": None,
+                "Release Date": "2024-06-01",
+                "Season": "SUMMER",
+                "Has Prequel": False,
+                "Genres": [],
+                "Tags": [],
+                "Studios": [],
+                "Synopsis": None,
+                "Source": None,
+            },
+        ]
+    )
+    pd.DataFrame(
+        [
+            {
+                "MAL ID": 1,
+                "Relation Type": "PREQUEL",
+                "Related MAL ID": 2,
+                "Prequel Rated Score": 6,
+            }
+        ]
+    ).to_parquet(processed / "title_relations.parquet", index=False)
+    titles.to_parquet(processed / "rated_titles.parquet", index=False)
+    (interim / "anilist_failures.jsonl").write_text(
+        json.dumps({"mal_id": 2, "reason": "No matching AniList anime"}) + "\n"
+    )
+    pd.DataFrame(
+        [{"Title": "Upcoming", "Has Synopsis": True}]
+    ).to_csv(processed / "winter_2027_feature_coverage.csv", index=False)
+    pd.DataFrame(
+        [{"Feature": "Synopsis", "Filled": 1, "Total Shows": 1, "Share Filled": 1.0}]
+    ).to_csv(
+        processed / "winter_2027_feature_coverage_summary.csv",
+        index=False,
+    )
+
+    report_path = generate_data_report(data_dir, tmp_path / "results")
+    report = report_path.read_text(encoding="utf-8")
+
+    assert "Score >= 8" in report
+    assert "Mean Score" in report
+    assert "| index |" not in report
+    assert "Missing Match" in report
+    assert "No matching AniList anime" in report
+    assert "Titles with a prequel: 1" in report
+    assert "Distinct prequel titles that were rated: 1" in report
+    assert "Winter 2027 feature coverage" in report
+    assert "Upcoming" in report
