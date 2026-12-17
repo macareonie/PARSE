@@ -4,6 +4,38 @@ import pandas as pd
 
 from parse.data_prep.data_report import generate_data_report
 from parse.data_prep.fetch_season import fetch_season
+from parse.data_prep.tags import filtered_tag_names
+
+
+def test_filters_tags_by_spoiler_flags_and_rank():
+    tags = [
+        {
+            "name": "At Cutoff",
+            "rank": 60,
+            "isGeneralSpoiler": False,
+            "isMediaSpoiler": False,
+        },
+        {
+            "name": "General Spoiler",
+            "rank": 90,
+            "isGeneralSpoiler": True,
+            "isMediaSpoiler": False,
+        },
+        {
+            "name": "Media Spoiler",
+            "rank": 90,
+            "isGeneralSpoiler": False,
+            "isMediaSpoiler": True,
+        },
+        {
+            "name": "Low Rank",
+            "rank": 59,
+            "isGeneralSpoiler": False,
+            "isMediaSpoiler": False,
+        },
+    ]
+
+    assert filtered_tag_names(tags) == ["At Cutoff"]
 
 
 def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch):
@@ -21,6 +53,20 @@ def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch
                             "format": "TV",
                             "episodes": 12,
                             "source": "MANGA",
+                            "tags": [
+                                {
+                                    "name": "Valid",
+                                    "rank": 60,
+                                    "isGeneralSpoiler": False,
+                                    "isMediaSpoiler": False,
+                                },
+                                {
+                                    "name": "Spoiler",
+                                    "rank": 90,
+                                    "isGeneralSpoiler": True,
+                                    "isMediaSpoiler": False,
+                                },
+                            ],
                             "genres": ["Drama"],
                             "description": "Synopsis",
                             "studios": {
@@ -43,6 +89,7 @@ def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch
                             "format": "TV",
                             "episodes": None,
                             "source": None,
+                            "tags": [],
                             "genres": [],
                             "description": None,
                             "studios": {"edges": []},
@@ -67,6 +114,7 @@ def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch
     assert coverage["Title"].tolist() == ["Show One", "Show Two"]
     assert coverage.loc[0, "Has Synopsis"]
     assert not coverage.loc[1, "Has Episode Count"]
+    assert coverage["Eligible Tag Count"].tolist() == [1, 0]
     assert pd.read_csv(
         tmp_path / "processed" / "winter_2027_feature_coverage.csv"
     ).shape[0] == 2
@@ -127,6 +175,40 @@ def test_data_report_includes_requested_analysis_and_match_failures(tmp_path):
         [
             {
                 "MAL ID": 1,
+                "Tags": [
+                    {
+                        "name": "At Cutoff",
+                        "rank": 60,
+                        "isGeneralSpoiler": False,
+                        "isMediaSpoiler": False,
+                    },
+                    {
+                        "name": "General Spoiler",
+                        "rank": 90,
+                        "isGeneralSpoiler": True,
+                        "isMediaSpoiler": False,
+                    },
+                    {
+                        "name": "Media Spoiler",
+                        "rank": 90,
+                        "isGeneralSpoiler": False,
+                        "isMediaSpoiler": True,
+                    },
+                    {
+                        "name": "Low Rank",
+                        "rank": 59,
+                        "isGeneralSpoiler": False,
+                        "isMediaSpoiler": False,
+                    },
+                ],
+            },
+            {"MAL ID": 2, "Tags": []},
+        ]
+    ).to_parquet(interim / "anilist_metadata.parquet", index=False)
+    pd.DataFrame(
+        [
+            {
+                "MAL ID": 1,
                 "Relation Type": "PREQUEL",
                 "Related MAL ID": 2,
                 "Prequel Rated Score": 6,
@@ -138,7 +220,14 @@ def test_data_report_includes_requested_analysis_and_match_failures(tmp_path):
         json.dumps({"mal_id": 2, "reason": "No matching AniList anime"}) + "\n"
     )
     pd.DataFrame(
-        [{"Title": "Upcoming", "Has Synopsis": True}]
+        [
+            {
+                "Title": "Upcoming",
+                "Has Synopsis": True,
+                "Eligible Tags": ["Winter Tag"],
+                "Eligible Tag Count": 1,
+            }
+        ]
     ).to_csv(processed / "winter_2027_feature_coverage.csv", index=False)
     pd.DataFrame(
         [{"Feature": "Synopsis", "Filled": 1, "Total Shows": 1, "Share Filled": 1.0}]
@@ -159,3 +248,8 @@ def test_data_report_includes_requested_analysis_and_match_failures(tmp_path):
     assert "Distinct prequel titles that were rated: 1" in report
     assert "Winter 2027 feature coverage" in report
     assert "Upcoming" in report
+    assert "Eligible tags per TV title by release year" in report
+    assert "TV-only counts and liked titles by release year" in report
+    assert "| 2024 | 1 | 1 | 100.0% |" in report
+    assert "Mean Tags per Show" in report
+    assert "Total Eligible Tags" in report

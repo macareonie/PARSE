@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import time
@@ -10,6 +11,7 @@ from .enrich_titles import (
     REQUEST_DELAY_SECONDS,
     _request_graphql,
 )
+from .tags import filtered_tag_names
 
 
 QUERY_SEASON = """
@@ -28,6 +30,7 @@ query ($season: MediaSeason, $year: Int, $page: Int) {
       format
       episodes
       source
+      tags { name rank isGeneralSpoiler isMediaSpoiler }
       season
       seasonYear
       startDate { year month day }
@@ -77,11 +80,14 @@ def _coverage_table(media_items: list[dict]) -> pd.DataFrame:
             "Source": media.get("source"),
             "Genres": media.get("genres"),
         }
+        eligible_tags = filtered_tag_names(media.get("tags"))
         row = {
             "AniList ID": media.get("id"),
             "MAL ID": media.get("idMal"),
             "Title": title.get("romaji") or title.get("english"),
             "Format": media.get("format"),
+            "Eligible Tags": eligible_tags,
+            "Eligible Tag Count": len(eligible_tags),
             **{
                 FEATURE_COLUMNS[feature]: _has_value(value)
                 for feature, value in values.items()
@@ -95,6 +101,8 @@ def _coverage_table(media_items: list[dict]) -> pd.DataFrame:
             "MAL ID",
             "Title",
             "Format",
+            "Eligible Tags",
+            "Eligible Tag Count",
             *FEATURE_COLUMNS.values(),
         ],
     )
@@ -175,6 +183,7 @@ def fetch_season(
         raw_path,
         {
             "endpoint": API_URL,
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
             "season": season,
             "year": year,
             "format_filter": "TV",

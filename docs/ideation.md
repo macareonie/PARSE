@@ -72,6 +72,13 @@ The learned model is a regularized logistic regression for the 8-or-higher label
 
 ## Change log
 
-| Date | Change | Reason |
-| ---- | ------ | ------ |
-|      |        |        |
+| Date     | Change                                                            | Reason                                                                                                                       |
+| -------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 17/12/26 | Added a few more rated titles                                     | Recently completed more anime                                                                                                |
+| 17/12/26 | First test year set as 2016, development rounds from 2016 to 2023 | Earlier years leave about 120 titles, allows enough data for iterative training                                              |
+| 17/12/26 | Final test/holdout set using 2024 to 2026                         | Too little titles from 20256 and 2026 (14 titles)                                                                            |
+| 17/12/26 | Evaluation to cover TV format only                                | The winter season fetch covers only TV entries                                                                               |
+| 17/12/26 | Add new 5th baseline of taking prequel label                      | 45% of titles are sequels                                                                                                    |
+| 17/12/26 | Remove episode count from main feature set                        | Upcoming titles do not all have episode counts revealed prior to airing                                                      |
+| 17/12/26 | Prequel scores used only from training set of each round          | Prevent leakage, especially since significant amount of titles have a direct prequel rating that could influence predictions |
+| 17/12/26 | Tag rank filter set to 60 (0-100) for now                         | Chose a middling amount as the initial level. Can use as a hyperparameter in future training                                 |

@@ -4,6 +4,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from .tags import MINIMUM_TAG_RANK, filtered_tag_names
+
+
 def _release_year(titles: pd.DataFrame) -> pd.Series:
     return titles["Release Date"].astype("string").str.extract(r"^(\d{4})")[0]
 
@@ -124,6 +127,44 @@ def generate_data_report(
         lambda value: f"{value:.1%}"
     )
 
+    tv_titles = titles.loc[titles["AniList Format"].eq("TV")].copy()
+    tv_years = _release_year(tv_titles).fillna("Unknown")
+    tv_by_year = (
+        tv_titles.assign(
+            **{
+                "Release Year": tv_years,
+                "Liked (Score >= 8)": tv_titles["Score"] >= 8,
+            }
+        )
+        .groupby("Release Year", observed=True)["Liked (Score >= 8)"]
+        .agg(["count", "sum"])
+        .rename(columns={"count": "TV Titles", "sum": "Liked TV Titles"})
+    )
+    tv_by_year["Liked Share"] = tv_by_year["Liked TV Titles"] / tv_by_year["TV Titles"]
+    tv_by_year["Liked Share"] = tv_by_year["Liked Share"].map(
+        lambda value: f"{value:.1%}"
+    )
+
+    interim_path = data_dir / "interim" / "anilist_metadata.parquet"
+    interim_metadata = pd.read_parquet(interim_path)
+    tags_by_mal_id = dict(zip(interim_metadata["MAL ID"], interim_metadata["Tags"]))
+    tv_titles["Eligible Tag Count"] = tv_titles["MAL ID"].map(
+        lambda mal_id: len(filtered_tag_names(tags_by_mal_id.get(mal_id, [])))
+    )
+    tags_by_year = (
+        tv_titles.assign(**{"Release Year": tv_years})
+        .groupby("Release Year", observed=True)["Eligible Tag Count"]
+        .agg(
+            **{
+                "TV Titles": "count",
+                "Total Eligible Tags": "sum",
+                "Mean Tags per Show": "mean",
+                "Median Tags per Show": "median",
+            }
+        )
+        .round(2)
+    )
+
     format_counts = titles["AniList Format"].fillna("Unknown").value_counts().rename_axis(
         "Format"
     ).to_frame("Titles")
@@ -171,6 +212,29 @@ def generate_data_report(
     for column in ("AniList ID", "MAL ID"):
         if column in coverage:
             coverage[column] = pd.to_numeric(coverage[column]).astype("Int64")
+    if "Eligible Tag Count" not in coverage:
+        raise ValueError(
+            f"{coverage_path} is missing Eligible Tag Count; rerun fetch_season "
+            "to refresh it with the current tag filters."
+        )
+    winter_tags = pd.DataFrame(
+        [
+            {
+                "Shows": len(coverage),
+                "Total Eligible Tags": int(coverage["Eligible Tag Count"].sum()),
+                "Mean Tags per Show": round(
+                    float(coverage["Eligible Tag Count"].mean()), 2
+                )
+                if len(coverage)
+                else 0.0,
+                "Median Tags per Show": float(coverage["Eligible Tag Count"].median())
+                if len(coverage)
+                else 0.0,
+            }
+        ]
+    )
+    rated_tv_tag_mean = float(tv_titles["Eligible Tag Count"].mean())
+    winter_tag_mean = float(winter_tags.loc[0, "Mean Tags per Show"])
     coverage_summary = (
         pd.read_csv(coverage_summary_path)
         if coverage_summary_path.exists()
@@ -229,24 +293,46 @@ The project defines `liked = 1` as a score of 8 or higher (`Score >= 8`).
 
 {_markdown_table(liked_by_year.reset_index())}
 
-## 4. Prequel coverage
+## 4. TV-only counts and liked titles by release year
+
+{_markdown_table(tv_by_year.reset_index())}
+
+## 5. Eligible tags per TV title by release year
+
+Tag counts exclude general spoilers, media spoilers, and tags with rank below
+{MINIMUM_TAG_RANK}. Rated titles are filtered to AniList format TV so they match
+the evaluation population.
+
+{_markdown_table(tags_by_year.reset_index())}
+
+### {season.title()} {season_year} tag counts
+
+{_markdown_table(winter_tags)}
+
+Rated TV titles average {rated_tv_tag_mean:.2f} eligible tags per show, compared
+with {winter_tag_mean:.2f} for the current {season.title()} {season_year} snapshot.
+The lower seasonal count is consistent with tags being added after airing, but
+is not proof of that effect because the populations differ in release date and
+metadata maturity.
+
+## 6. Prequel coverage
 
 - Titles with a prequel: {prequel_titles}
 - Rated prequel relationships: {len(rated_prequel_links)}
 - Distinct prequel titles that were rated: {rated_prequel_titles}
 - Anime prequel relationships found: {len(prequel_relations)}
 
-## 5. Missing values by field
+## 7. Missing values by field
 
 Empty strings and empty lists count as missing, alongside null values.
 
 {_markdown_table(missing)}
 
-## 6. Titles that failed to match AniList
+## 8. Titles that failed to match AniList
 
 {_markdown_table(failed)}
 
-## 7. {season.title()} {season_year} feature coverage
+## 9. {season.title()} {season_year} feature coverage
 
 The season fetch includes TV anime only. Each feature's filled share is the
 fraction of listed shows with a non-empty value.

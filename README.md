@@ -24,7 +24,7 @@ Begins with a manually downloaded xml file containing personal rated data from m
 separate list of MAL IDs for titles marked Plan to Watch:
 
 ```python
-from parse.parse_mal_export import parse_mal_export
+from parse.data_prep.parse_mal_export import parse_mal_export
 
 ratings, plan_to_watch_ids = parse_mal_export("data/raw/raw_data.xml")
 ```
@@ -40,13 +40,13 @@ Run the AniList enrichment pipeline after parsing. The full run caches each raw
 AniList response so it can be reused without repeating requests:
 
 ```powershell
-uv run python -m parse.enrich_titles
+uv run python -m parse.data_prep.enrich_titles
 ```
 
 To try the first five rated titles before processing the full list:
 
 ```powershell
-uv run python -m parse.enrich_titles --limit 5
+uv run python -m parse.data_prep.enrich_titles --limit 5
 ```
 
 Sample outputs use `_sample` filenames and do not replace the full processed
@@ -101,7 +101,7 @@ Fetch the upcoming Winter 2027 TV anime and calculate which live-evaluation
 features are available:
 
 ```powershell
-uv run python -m parse.fetch_season
+uv run python -m parse.data_prep.fetch_season
 ```
 
 The command saves paginated raw AniList responses to
@@ -117,11 +117,14 @@ Generate the Markdown report after building the processed titles table and
 fetching the season list:
 
 ```powershell
-uv run python -m parse.data_report
+uv run python -m parse.data_prep.data_report
 ```
 
 The report is saved to `results/data_analysis.md` and includes format, year,
 and season counts; score and liked-title distributions by release year;
-prequel-rating coverage; missing fields; AniList match failures and their
-logged reasons; and the Winter 2027 per-feature coverage tables. The report
-uses the project's defined `liked = 1` threshold of score 8 or higher.
+TV-only and liked-title counts by year; filtered tags per TV title by release
+year alongside Winter 2027; prequel-rating coverage; missing fields; AniList
+match failures and their logged reasons; and the Winter 2027 per-feature
+coverage tables. Tag counts exclude general/media spoilers and tags ranked
+below 60. The report uses the project's defined `liked = 1` threshold of score
+8 or higher.
