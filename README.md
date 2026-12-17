@@ -104,6 +104,34 @@ for year, train, test in rolling_origin_splits(titles):
 Input MAL IDs must be unique. Each split also checks that its latest training
 release date precedes the earliest test release date.
 
+### Constant baseline
+
+Run the constant baseline across the configured rolling-origin years:
+
+```powershell
+uv run python -m parse.evaluation.runner
+```
+
+For each split, the model predicts the training-set liked-title rate for every
+test title. ROC AUC is therefore `0.5` whenever that year's test set contains
+both liked and not-liked titles. AUC is undefined when a test year contains
+only one class and is reported as missing with an explicit status. Precision@5
+uses uniform random tie-breaking in expectation: tied titles receive equal
+selection probability, independent of their IDs. The pooled AUC weights each
+year by its within-year positive-negative pair count, and pooled Precision@5
+divides total expected hits by total picks. Base rate and lift are reported
+yearly and pooled.
+
+The evaluator saves per-title predictions, including actual labels and
+top-k selection probabilities, to
+`results/constant_baseline_predictions.csv`. Yearly and pooled metrics are
+written to the shared `results/constant_baseline.csv` with a `model_name`
+column; rerunning a model refreshes its rows while preserving other baselines.
+Models declare their allowed input columns, and the shared evaluator passes
+only those columns to fit and predict. Target `score` is always forbidden;
+reception fields such as `average_score` and `popularity` require the model to
+explicitly set `allow_reception_features = True`.
+
 | Field                      | Why is this added                                                 | Known before airing    |
 | -------------------------- | ----------------------------------------------------------------- | ---------------------- |
 | Genres                     | Overarching themes of each anime title                            | Yes                    |

@@ -52,3 +52,10 @@ def get_evaluation_years() -> tuple[tuple[int, ...], tuple[int, ...]]:
             "Rolling-origin test years must not overlap configured holdout years"
         )
     return test_years, holdout_years
+
+
+def get_positive_integer_setting(key: str) -> int:
+    value = _load_project_config().get(key)
+    if type(value) is not int or value < 1:
+        raise ValueError(f"configs/project.json {key} must be a positive integer")
+    return value
