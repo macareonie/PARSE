@@ -1,6 +1,6 @@
 import argparse
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -8,21 +8,10 @@ import numpy as np
 import pandas as pd
 
 from ..models.constant import ConstantModel
-from ..project_config import get_positive_integer_setting
-from .metrics import pooled_metrics, precision_at_k, roc_auc, top_k_pick_probabilities
+from ..models.genre import GenreModel
+from ..project_config import get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
+from .metrics import pooled_metrics, precision_at_k, roc_auc
 from .rolling_origin import rolling_origin_splits
-
-
-RECEPTION_COLUMN_MARKERS = {
-    "average",
-    "audience",
-    "community",
-    "popularity",
-    "public",
-    "rating",
-    "reception",
-}
-
 
 class RankingModel(Protocol):
     name: str
@@ -31,160 +20,123 @@ class RankingModel(Protocol):
 
     def fit(self, titles: pd.DataFrame, labels: pd.Series) -> object: ...
 
-    def predict_scores(self, titles: pd.DataFrame) -> np.ndarray: ...
+    def predict_scores(self, titles: pd.DataFrame) -> Sequence[float]: ...
 
 
-def _labels(titles: pd.DataFrame, rating_threshold: int) -> pd.Series:
-    scores = pd.to_numeric(titles["score"], errors="raise")
-    if scores.isna().any():
-        raise ValueError("All training and test titles must have a score")
-    return scores.ge(rating_threshold).astype(int)
-
-
-@dataclass(frozen=True)
-class EvaluationResults:
-    predictions: pd.DataFrame
-    metrics: pd.DataFrame
+MODEL_REGISTRY: dict[str, type] = {
+    "constant": ConstantModel,
+    "genre": GenreModel,
+}
 
 
 def _model_input(titles: pd.DataFrame, model: RankingModel) -> pd.DataFrame:
-    allowed_columns = tuple(model.allowed_columns)
-    if any(column.casefold() == "score" for column in allowed_columns):
-        raise ValueError("Models may not declare the target column 'score' as input")
-    reception_columns = [
-        column
-        for column in allowed_columns
-        if any(marker in column.casefold() for marker in RECEPTION_COLUMN_MARKERS)
-    ]
-    if reception_columns and getattr(model, "allow_reception_features", False) is not True:
+    columns = tuple(model.allowed_columns)
+    FORBIDDEN_FEATURES = set(get_forbidden_columns())
+    forbidden = FORBIDDEN_FEATURES.intersection(columns)
+    if forbidden:
+        raise ValueError(f"Forbidden model input columns: {', '.join(sorted(forbidden))}")
+
+    RECEPTION_PREFIX = get_reception_prefix()
+    reception_columns = [column for column in columns if column.startswith(RECEPTION_PREFIX)]
+    if reception_columns and model.allow_reception_features is not True:
         raise ValueError(
-            "Reception columns require allow_reception_features = True: "
-            + ", ".join(sorted(reception_columns))
+            "Reception features require allow_reception_features = True: "
+            + ", ".join(reception_columns)
         )
-    missing = set(allowed_columns).difference(titles.columns)
+
+    missing = set(columns).difference(titles.columns)
     if missing:
-        raise ValueError(
-            "Model input is missing declared columns: " + ", ".join(sorted(missing))
-        )
-    return titles.loc[:, list(allowed_columns)]
+        raise ValueError("Missing model input columns: " + ", ".join(sorted(missing)))
+    return titles.loc[:, list(columns)]
 
 
 def evaluate_rolling_origin(
     titles: pd.DataFrame,
-    model_factory: Callable[[], RankingModel] = ConstantModel,
+    model_name: str = "constant",
     test_years: Sequence[int] | None = None,
-) -> EvaluationResults:
-    """Evaluate each rolling split and return predictions plus pooled metrics."""
+) -> pd.DataFrame:
+    """Return yearly and pooled metrics for a registered model."""
+    if model_name not in MODEL_REGISTRY:
+        raise ValueError(f"Unknown model {model_name!r}; choose from {sorted(MODEL_REGISTRY)}")
+
     rating_threshold = get_positive_integer_setting("rating_threshold")
     top_k = get_positive_integer_setting("top_k")
-    yearly_metrics = []
-    prediction_frames = []
+    seed = get_positive_integer_setting("random_seed")
+    yearly = []
 
     for year, train, test in rolling_origin_splits(titles, test_years):
         if test.empty:
             raise ValueError(f"Rolling-origin test set for {year} is empty")
-        model = model_factory()
-        model_name = getattr(model, "name", type(model).__name__)
-        train_labels = _labels(train, rating_threshold)
-        test_labels = _labels(test, rating_threshold)
+        train_scores = pd.to_numeric(train["score"], errors="raise")
+        test_scores = pd.to_numeric(test["score"], errors="raise")
+        if train_scores.isna().any() or test_scores.isna().any():
+            raise ValueError("All training and test titles must have a score")
+        train_labels = train_scores.ge(rating_threshold).astype(int)
+        test_labels = test_scores.ge(rating_threshold).astype(int)
+
+        model = MODEL_REGISTRY[model_name]()
         model.fit(_model_input(train, model), train_labels)
-        scores = np.asarray(
+        predictions = np.asarray(
             model.predict_scores(_model_input(test, model)),
             dtype=float,
         )
-        if len(scores) != len(test):
+        if len(predictions) != len(test):
             raise ValueError(
-                f"Model returned {len(scores)} predictions for {len(test)} "
-                f"test titles in {year}"
+                f"Model {model_name!r} returned {len(predictions)} scores "
+                f"for {len(test)} titles in {year}"
             )
+        if not np.isfinite(predictions).all():
+            raise ValueError(f"Model {model_name!r} returned non-finite scores")
 
-        pick_probabilities = top_k_pick_probabilities(scores, top_k)
-        year_predictions = pd.DataFrame(
-            {
-                "model_name": model_name,
-                "test_year": year,
-                "mal_id": test["mal_id"].to_numpy(),
-                "actual": test_labels.to_numpy(),
-                "prediction_score": scores,
-                "top_k_pick_probability": pick_probabilities,
-            }
-        )
-        year_predictions["expected_hit"] = (
-            year_predictions["actual"] * year_predictions["top_k_pick_probability"]
-        )
-        prediction_frames.append(year_predictions)
-
-        has_both_classes = test_labels.nunique() == 2
         positive_count = int(test_labels.sum())
         negative_count = len(test_labels) - positive_count
         base_rate = positive_count / len(test_labels)
-        expected_hits = float(year_predictions["expected_hit"].sum())
-        top_k_picks = min(top_k, len(test_labels))
-        precision = precision_at_k(test_labels, scores, top_k)
-        yearly_metrics.append(
+        precision = precision_at_k(test_labels, predictions, top_k, seed + year)
+        yearly.append(
             {
                 "model_name": model_name,
                 "test_year": year,
                 "train_titles": len(train),
                 "test_titles": len(test),
-                "liked_test_titles": positive_count,
+                "liked_titles": positive_count,
                 "base_rate": base_rate,
-                "expected_top_k_hits": expected_hits,
-                "top_k_picks": top_k_picks,
                 f"precision_at_{top_k}": precision,
                 "lift": precision / base_rate if base_rate else np.nan,
-                "lift_status": "ok" if base_rate else "undefined: base rate is zero",
-                "roc_auc": roc_auc(test_labels, scores)
-                if has_both_classes
-                else np.nan,
-                "roc_auc_status": "ok"
-                if has_both_classes
-                else "undefined: test set contains one class",
-                "auc_pair_count": positive_count * negative_count,
+                "roc_auc": roc_auc(test_labels, predictions),
+                "auc_pairs": positive_count * negative_count,
             }
         )
 
-    predictions = pd.concat(prediction_frames, ignore_index=True)
-    metrics = pd.DataFrame(yearly_metrics)
-    metrics = pd.concat(
-        [
-            metrics,
-            pd.DataFrame([pooled_metrics(predictions, top_k, model_name)]),
-        ],
+    results = pd.DataFrame(yearly)
+    return pd.concat(
+        [results, pd.DataFrame([pooled_metrics(results, model_name, top_k)])],
         ignore_index=True,
     )
-    return EvaluationResults(predictions=predictions, metrics=metrics)
 
 
-def _append_metrics(metrics: pd.DataFrame, output_path: Path) -> None:
+def append_results(results: pd.DataFrame, output_path: Path) -> None:
+    """Append a run to the results history without replacing earlier runs."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    current = results.copy()
+    current.insert(0, "run_id", datetime.now(timezone.utc).isoformat())
     if output_path.exists():
-        existing = pd.read_csv(output_path)
-        if "model_name" not in existing:
-            if "constant" not in set(metrics["model_name"].astype(str)):
-                raise ValueError(
-                    f"{output_path} has no model_name column and can only be "
-                    "migrated by the constant baseline"
-                )
-            existing.insert(0, "model_name", "constant")
+        history = pd.read_csv(output_path)
+        combined = pd.concat([history, current], ignore_index=True, sort=False)
     else:
-        existing = pd.DataFrame()
+        combined = current
 
-    model_names = set(metrics["model_name"].astype(str))
-    if not existing.empty:
-        existing = existing.loc[
-            ~existing["model_name"].astype(str).isin(model_names)
-        ]
-    combined = pd.concat([existing, metrics], ignore_index=True, sort=False)
-    temporary_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
+    temporary_path = output_path.with_name(
+        f"{output_path.stem}.tmp{output_path.suffix}"
+    )
     combined.to_csv(temporary_path, index=False)
     temporary_path.replace(output_path)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Evaluate the constant baseline using rolling-origin splits."
+        description="Evaluate a registered model with rolling-origin splits."
     )
+    parser.add_argument("--model", choices=sorted(MODEL_REGISTRY), default="constant")
     parser.add_argument(
         "--titles",
         type=Path,
@@ -193,25 +145,17 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("results/constant_baseline.csv"),
-    )
-    parser.add_argument(
-        "--predictions-output",
-        type=Path,
+        default=Path("results/model_results.csv"),
     )
     args = parser.parse_args()
 
-    results = evaluate_rolling_origin(pd.read_parquet(args.titles))
-    _append_metrics(results.metrics, args.output)
-    model_name = str(results.metrics["model_name"].iloc[0])
-    predictions_path = args.predictions_output or Path(
-        f"results/{model_name}_baseline_predictions.csv"
+    results = evaluate_rolling_origin(
+        pd.read_parquet(args.titles),
+        model_name=args.model,
     )
-    predictions_path.parent.mkdir(parents=True, exist_ok=True)
-    results.predictions.to_csv(predictions_path, index=False)
-    print(results.metrics.to_string(index=False))
-    print(f"Appended metrics to {args.output}")
-    print(f"Saved predictions to {predictions_path}")
+    append_results(results, args.output)
+    print(results.to_string(index=False))
+    print(f"Appended {len(results)} rows to {args.output}")
 
 
 if __name__ == "__main__":

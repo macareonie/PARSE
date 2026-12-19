@@ -9,5 +9,14 @@
       "test_years": [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023],
       "holdout_years": [2024, 2025, 2026]
     }
-  }
+  },
+  "reception_prefix": "recv_",
+  "reception_columns": ["average_score", "popularity"],
+  "forbidden_columns": [
+    "score",
+    "mal_id",
+    "anilist_id",
+    "eval_eligible",
+    "prequel_rated_score"
+  ]
 }

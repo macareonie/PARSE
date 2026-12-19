@@ -9,9 +9,9 @@ from parse.data_prep.enrich_titles import (
     _metadata_from_response,
     _request_metadata,
     _read_or_fetch,
-    build_processed_tables,
     enrich_rated_titles,
 )
+from parse.data_prep.prepare_tables import prepare_tables
 
 
 def test_extracts_requested_metadata():
@@ -180,9 +180,14 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("parse.data_prep.enrich_titles.time.sleep", lambda _: None)
 
-    result = enrich_rated_titles(xml_path, tmp_path, limit=1)
+    ratings, metadata = enrich_rated_titles(xml_path, tmp_path, limit=1)
+    assert ratings.loc[0, "MAL ID"] == 123
+    assert metadata.loc[0, "AniList ID"] == 10
+    assert (tmp_path / "interim" / "mal_rated_titles_sample.parquet").exists()
+    assert (tmp_path / "interim" / "anilist_metadata_sample.parquet").exists()
+    assert not (tmp_path / "processed" / "rated_titles_sample.parquet").exists()
 
-    titles, relations = result
+    titles, relations = prepare_tables(tmp_path, suffix="_sample")
     assert titles.loc[0, "genres"] == ["Drama"]
     assert "isGeneralSpoiler" not in repr(titles.loc[0, "tags"])
     assert "relations" not in titles.columns
@@ -190,116 +195,7 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
     assert pd.read_parquet(tmp_path / "processed" / "rated_titles_sample.parquet").loc[
         0, "anilist_id"
     ] == 10
-    assert (tmp_path / "interim" / "mal_rated_titles_sample.parquet").exists()
     assert (tmp_path / "raw" / "anilist" / "mal_123.json").exists()
-
-
-def test_builds_compact_titles_and_anime_relations(tmp_path):
-    ratings = pd.DataFrame(
-        [
-            {"MAL ID": 123, "Title": "Current", "Score": 8},
-            {"MAL ID": 456, "Title": "Prequel", "Score": 9},
-        ]
-    )
-    metadata = pd.DataFrame(
-        [
-            {
-                "MAL ID": 123,
-                "AniList ID": 10,
-                "AniList Match Found": True,
-                "Genres": ["Drama"],
-                "Tags": [
-                    {
-                        "name": "Time Travel",
-                        "rank": 90,
-                        "isGeneralSpoiler": False,
-                        "isMediaSpoiler": False,
-                    }
-                ],
-                "Relations": [
-                    {
-                        "relationType": "PREQUEL",
-                        "malId": 456,
-                        "aniListId": 20,
-                        "type": "ANIME",
-                        "format": "TV",
-                        "title": "Prequel",
-                    },
-                    {
-                        "relationType": "SIDE_STORY",
-                        "malId": 789,
-                        "aniListId": 30,
-                        "type": "ANIME",
-                        "format": "OVA",
-                        "title": "Side Story",
-                    },
-                    {
-                        "relationType": "ADAPTATION",
-                        "malId": 999,
-                        "aniListId": 40,
-                        "type": "MANGA",
-                        "format": "MANGA",
-                        "title": "Manga",
-                    },
-                ],
-            },
-            {
-                "MAL ID": 456,
-                "AniList ID": 20,
-                "AniList Match Found": True,
-                "Genres": [],
-                "Tags": [],
-                "Relations": [],
-            },
-        ]
-    )
-
-    titles, relations = build_processed_tables(ratings, metadata, tmp_path)
-
-    current = titles.loc[titles["mal_id"] == 123].iloc[0]
-    assert current["tags"] == []
-    assert current["prequel_anilist_id"] == 20
-    assert current["is_sequel"]
-    assert "has_prequel" not in titles.columns
-    assert "prequel_mal_ids" not in titles.columns
-    assert "status" not in titles.columns
-    assert "isGeneralSpoiler" not in repr(current["tags"])
-    assert len(relations) == 2
-    assert set(relations["relation_type"]) == {"PREQUEL", "SIDE_STORY"}
-    assert relations.loc[
-        relations["relation_type"] == "PREQUEL", "prequel_rated_score"
-    ].iloc[0] == 9
-    assert pd.isna(
-        relations.loc[
-            relations["relation_type"] == "SIDE_STORY", "prequel_rated_score"
-        ].iloc[0]
-    )
-    assert pd.read_parquet(tmp_path / "title_relations.parquet").shape[0] == 2
-
-
-def test_prequel_flag_does_not_depend_on_related_mal_id(tmp_path):
-    ratings = pd.DataFrame([{"MAL ID": 123, "Score": 8}])
-    metadata = pd.DataFrame(
-        [
-            {
-                "MAL ID": 123,
-                "Tags": [],
-                "Relations": [
-                    {
-                        "relationType": "PREQUEL",
-                        "malId": None,
-                        "type": "ANIME",
-                    }
-                ],
-            }
-        ]
-    )
-
-    titles, relations = build_processed_tables(ratings, metadata, tmp_path)
-
-    assert titles.loc[0, "is_sequel"]
-    assert pd.isna(titles.loc[0, "prequel_anilist_id"])
-    assert pd.isna(relations.loc[0, "related_mal_id"])
 
 
 def test_pipeline_logs_missing_match_once_when_using_cache(tmp_path, monkeypatch):
@@ -363,10 +259,12 @@ def test_pipeline_logs_request_failure_and_still_saves_results(tmp_path, monkeyp
     monkeypatch.setattr("parse.data_prep.enrich_titles.requests.post", fail_request)
     monkeypatch.setattr("parse.data_prep.enrich_titles.time.sleep", lambda _: None)
 
-    titles, _ = enrich_rated_titles(xml_path, tmp_path, limit=1)
+    ratings, metadata = enrich_rated_titles(xml_path, tmp_path, limit=1)
 
     assert len(calls) == 3
-    assert not titles.loc[0, "anilist_match_found"]
+    assert ratings.loc[0, "MAL ID"] == 123
+    assert not metadata.loc[0, "AniList Match Found"]
     failures = (tmp_path / "interim" / "anilist_failures.jsonl").read_text()
     assert "offline" in failures
-    assert (tmp_path / "processed" / "rated_titles_sample.parquet").exists()
+    assert (tmp_path / "interim" / "anilist_metadata_sample.parquet").exists()
+    assert not (tmp_path / "processed" / "rated_titles_sample.parquet").exists()

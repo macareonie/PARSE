@@ -59,3 +59,35 @@ def get_positive_integer_setting(key: str) -> int:
     if type(value) is not int or value < 1:
         raise ValueError(f"configs/project.json {key} must be a positive integer")
     return value
+
+def get_reception_prefix() -> str:
+    prefix = _load_project_config().get("reception_prefix")
+    if type(prefix) is not str or not prefix:
+        raise ValueError("configs/project.json reception_prefix must be a non-empty string")
+    return prefix
+
+def get_reception_columns() -> tuple[str, ...]:
+    columns = _load_project_config().get("reception_columns")
+    if (
+        not isinstance(columns, list)
+        or not columns
+        or any(type(column) is not str or not column for column in columns)
+        or len(set(columns)) != len(columns)
+    ):
+        raise ValueError(
+            "configs/project.json reception_columns must be a non-empty list of unique non-empty strings"
+        )
+    return tuple(columns)
+
+def get_forbidden_columns() -> tuple[str, ...]:
+    columns = _load_project_config().get("forbidden_columns")
+    if (
+        not isinstance(columns, list)
+        or not columns
+        or any(type(column) is not str or not column for column in columns)
+        or len(set(columns)) != len(columns)
+    ):
+        raise ValueError(
+            "configs/project.json forbidden_columns must be a non-empty list of unique non-empty strings"
+        )
+    return tuple(columns)

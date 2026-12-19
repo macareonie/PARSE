@@ -8,12 +8,6 @@ import pandas as pd
 import requests
 
 from .parse_mal_export import parse_mal_export
-from .franchise import (
-    filter_holdout_relations,
-    prepare_processed_titles,
-    remove_holdout_rows,
-    standardize_columns,
-)
 
 
 API_URL = "https://graphql.anilist.co"
@@ -67,17 +61,6 @@ METADATA_COLUMNS = [
     "Average Score",
     "Popularity",
 ]
-
-RELATION_COLUMNS = [
-    "MAL ID",
-    "Relation Type",
-    "Related MAL ID",
-    "Related AniList ID",
-    "Related Title",
-    "Related Format",
-    "Prequel Rated Score",
-]
-
 
 class AniListResponseError(ValueError):
     """Raised when AniList returns a response that cannot be used."""
@@ -277,111 +260,12 @@ def _log_failure(failure_log: Path, mal_id: int, reason: str) -> None:
         file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def _as_list(value: object) -> list:
-    if isinstance(value, (list, tuple)):
-        return list(value)
-    if hasattr(value, "tolist"):
-        result = value.tolist()
-        return result if isinstance(result, list) else []
-    return []
-
-
-def build_processed_tables(
-    ratings: pd.DataFrame,
-    metadata: pd.DataFrame,
-    processed_dir: str | Path,
-    suffix: str = "",
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Build compact title and anime-relation tables from interim metadata."""
-    rated_scores = dict(zip(ratings["MAL ID"], ratings["Score"]))
-    prequel_ids_by_title = {}
-    has_prequel_by_title = {}
-    relation_rows = []
-
-    for record in metadata.to_dict("records"):
-        mal_id = int(record["MAL ID"])
-        prequel_ids = []
-        has_prequel = False
-        for relation in _as_list(record.get("Relations")):
-            if not isinstance(relation, dict):
-                continue
-            related_type = relation.get("type")
-            relation_type = relation.get("relationType")
-            if related_type != "ANIME" or not isinstance(relation_type, str):
-                continue
-
-            related_mal_id = relation.get("malId")
-            if related_mal_id is not None:
-                related_mal_id = int(related_mal_id)
-            if relation_type == "PREQUEL":
-                has_prequel = True
-                if related_mal_id is not None:
-                    prequel_ids.append(related_mal_id)
-
-            relation_rows.append(
-                {
-                    "MAL ID": mal_id,
-                    "Relation Type": relation_type,
-                    "Related MAL ID": related_mal_id,
-                    "Related AniList ID": relation.get("aniListId"),
-                    "Related Title": relation.get("title"),
-                    "Related Format": relation.get("format"),
-                    "Prequel Rated Score": (
-                        rated_scores.get(related_mal_id)
-                        if relation_type == "PREQUEL"
-                        else None
-                    ),
-                }
-            )
-        prequel_ids_by_title[mal_id] = list(dict.fromkeys(prequel_ids))
-        has_prequel_by_title[mal_id] = has_prequel
-
-    processed_metadata = metadata.drop(columns=["Relations"]).copy()
-    processed_metadata["Tags"] = processed_metadata["Tags"].map(
-        lambda value: [
-            tag["name"]
-            for tag in _as_list(value)
-            if isinstance(tag, dict) and isinstance(tag.get("name"), str)
-        ]
-    )
-    processed_metadata["Has Prequel"] = processed_metadata["MAL ID"].map(
-        lambda mal_id: has_prequel_by_title.get(int(mal_id), False)
-    )
-    processed_metadata["Prequel MAL IDs"] = processed_metadata["MAL ID"].map(
-        lambda mal_id: prequel_ids_by_title.get(int(mal_id), [])
-    )
-    titles = ratings.merge(
-        processed_metadata,
-        on="MAL ID",
-        how="left",
-        validate="one_to_one",
-    )
-    relations = pd.DataFrame(relation_rows, columns=RELATION_COLUMNS)
-    relations = filter_holdout_relations(relations, metadata)
-    titles = prepare_processed_titles(titles, relations, metadata)
-    relations = standardize_columns(relations)
-
-    processed_dir = Path(processed_dir)
-    processed_dir.mkdir(parents=True, exist_ok=True)
-    if not suffix:
-        titles = remove_holdout_rows(titles, processed_dir)
-    output_paths = [
-        (titles, processed_dir / f"rated_titles{suffix}.parquet"),
-        (relations, processed_dir / f"title_relations{suffix}.parquet"),
-    ]
-    for frame, output_path in output_paths:
-        temporary_path = output_path.with_name(f"{output_path.stem}.tmp.parquet")
-        frame.to_parquet(temporary_path, index=False)
-        temporary_path.replace(output_path)
-    return titles, relations
-
-
 def enrich_rated_titles(
     xml_path: str | Path = Path("data/raw/raw_data.xml"),
     data_dir: str | Path = Path("data"),
     limit: int | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Fetch and persist AniList metadata for the rated titles in an MAL export."""
+    """Fetch AniList data and persist raw responses plus interim source tables."""
     data_dir = Path(data_dir)
     ratings, _ = parse_mal_export(xml_path)
     if limit is not None:
@@ -392,9 +276,7 @@ def enrich_rated_titles(
     suffix = "_sample" if limit is not None else ""
     interim_dir = data_dir / "interim"
     raw_dir = data_dir / "raw" / "anilist"
-    processed_dir = data_dir / "processed"
     interim_dir.mkdir(parents=True, exist_ok=True)
-    processed_dir.mkdir(parents=True, exist_ok=True)
 
     ratings.to_parquet(interim_dir / f"mal_rated_titles{suffix}.parquet", index=False)
     metadata_rows = []
@@ -421,17 +303,8 @@ def enrich_rated_titles(
         interim_dir / f"anilist_metadata{suffix}.parquet",
         index=False,
     )
-    titles, relations = build_processed_tables(
-        ratings,
-        metadata_frame,
-        processed_dir,
-        suffix,
-    )
-    print(
-        f"Saved {len(titles)} titles and {len(relations)} anime relations "
-        f"to {processed_dir}"
-    )
-    return titles, relations
+    print(f"Saved source ratings and AniList metadata to {interim_dir}")
+    return ratings, metadata_frame
 
 
 def main() -> None:
