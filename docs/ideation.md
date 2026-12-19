@@ -83,3 +83,4 @@ The learned model is a regularized logistic regression for the 8-or-higher label
 | 17/12/26 | Prequel scores used only from training set of each round          | Prevent leakage, especially since significant amount of titles have a direct prequel rating that could influence predictions |
 | 17/12/26 | Tag rank filter set to 60 (0-100) for now                         | Chose a middling amount as the initial level. Can use as a hyperparameter in future training                                 |
 | 17/12/26 | Tag frequency filter set to 5 for now                             | Chose a middling amount as the initial level. Can use as a hyperparameter in future training                                 |
+| 19/12/26 | Reduce metrics to 3: Precision@5, Lift and ROC AUC                | Simplify things to keep scope manageable                                                                                     |
