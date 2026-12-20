@@ -9,6 +9,7 @@ import pandas as pd
 
 from ..models.constant import ConstantModel
 from ..models.genre import GenreModel
+from ..models.prequel import PrequelModel
 from ..project_config import get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
 from .metrics import pooled_metrics, precision_at_k, roc_auc
 from .rolling_origin import rolling_origin_splits
@@ -26,6 +27,7 @@ class RankingModel(Protocol):
 MODEL_REGISTRY: dict[str, type] = {
     "constant": ConstantModel,
     "genre": GenreModel,
+    "prequel": PrequelModel,
 }
 
 

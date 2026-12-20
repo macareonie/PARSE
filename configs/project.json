@@ -12,11 +12,5 @@
   },
   "reception_prefix": "recv_",
   "reception_columns": ["average_score", "popularity"],
-  "forbidden_columns": [
-    "score",
-    "mal_id",
-    "anilist_id",
-    "eval_eligible",
-    "prequel_rated_score"
-  ]
+  "forbidden_columns": ["score", "eval_eligible", "prequel_rated_score"]
 }

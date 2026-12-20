@@ -82,9 +82,18 @@ def add_franchise_features(
         relation_type = str(relation.get("relation_type", "")).upper()
         if relation_type == "PREQUEL":
             sequel_mal_ids.add(source_mal_id)
-            if related_id is not None and related_id[0] == "anilist":
+            prequel_anilist_id = (
+                related_id[1] if related_id and related_id[0] == "anilist" else None
+            )
+            if prequel_anilist_id is None:
+                related_mal_id = relation.get("related_mal_id")
+                if related_mal_id is not None and not pd.isna(related_mal_id):
+                    related_anilist = mal_to_anilist.get(int(related_mal_id))
+                    if related_anilist is not None:
+                        prequel_anilist_id = related_anilist[1]
+            if prequel_anilist_id is not None:
                 prequel_ids_by_mal_id.setdefault(source_mal_id, []).append(
-                    related_id[1]
+                    prequel_anilist_id
                 )
 
         if (
@@ -115,10 +124,12 @@ def add_franchise_features(
     prepared = titles.copy()
     prepared["franchise_id"] = prepared["mal_id"].map(franchise_ids).astype("Int64")
     prepared["is_sequel"] = prepared["mal_id"].isin(sequel_mal_ids)
+
+    def prequel_ids_for(mal_id: object) -> list[int]:
+        return list(dict.fromkeys(prequel_ids_by_mal_id.get(int(mal_id), [])))
+
+    prepared["prequel_anilist_ids"] = prepared["mal_id"].map(prequel_ids_for)
     prepared["prequel_anilist_id"] = prepared["mal_id"].map(
-        lambda mal_id: next(
-            iter(dict.fromkeys(prequel_ids_by_mal_id.get(int(mal_id), []))),
-            None,
-        )
+        lambda mal_id: next(iter(prequel_ids_for(mal_id)), None)
     ).astype("Int64")
     return prepared

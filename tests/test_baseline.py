@@ -4,14 +4,16 @@ import pytest
 
 from parse.evaluation.metrics import pooled_metrics, precision_at_k, roc_auc
 from parse.evaluation.runner import (
-    FORBIDDEN_FEATURES,
     MODEL_REGISTRY,
-    RECEIVED_PREFIX,
     _model_input,
     append_results,
     evaluate_rolling_origin,
 )
 from parse.models.constant import ConstantModel
+from parse.project_config import get_forbidden_columns, get_reception_columns, get_reception_prefix
+
+FORBIDDEN_FEATURES = get_forbidden_columns()
+RECEIVED_PREFIX = get_reception_prefix()
 
 
 def _title(mal_id, score, year, eligible, **features):

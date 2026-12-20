@@ -79,3 +79,34 @@ def test_uses_mal_ids_when_anilist_ids_are_missing():
     prepared = add_franchise_features(titles, relations)
 
     assert prepared["franchise_id"].nunique() == 1
+
+
+def test_preserves_multiple_prequel_ids_for_the_prequel_baseline():
+    titles = pd.DataFrame(
+        [
+            {"mal_id": 1, "anilist_id": 101},
+            {"mal_id": 2, "anilist_id": 102},
+            {"mal_id": 3, "anilist_id": 103},
+        ]
+    )
+    relations = pd.DataFrame(
+        [
+            {
+                "mal_id": 1,
+                "relation_type": "PREQUEL",
+                "related_mal_id": 2,
+                "related_anilist_id": 102,
+            },
+            {
+                "mal_id": 1,
+                "relation_type": "PREQUEL",
+                "related_mal_id": 3,
+                "related_anilist_id": 103,
+            },
+        ]
+    )
+
+    prepared = add_franchise_features(titles, relations).set_index("mal_id")
+
+    assert prepared.loc[1, "prequel_anilist_ids"] == [102, 103]
+    assert prepared.loc[1, "prequel_anilist_id"] == 102
