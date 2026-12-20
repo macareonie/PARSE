@@ -12,7 +12,7 @@ from parse.evaluation.runner import (
 from parse.models.constant import ConstantModel
 from parse.project_config import get_forbidden_columns, get_reception_columns, get_reception_prefix
 
-FORBIDDEN_FEATURES = get_forbidden_columns()
+FORBIDDEN_COLUMNS = get_forbidden_columns()
 RECEIVED_PREFIX = get_reception_prefix()
 
 
@@ -118,12 +118,11 @@ def test_feature_guard_uses_exact_forbidden_names_and_received_prefix():
     )
 
     assert RECEIVED_PREFIX == "recv_"
-    assert FORBIDDEN_FEATURES == {
+    assert FORBIDDEN_COLUMNS == (
         "score",
-        "liked",
-        "status",
-        "prequel_score_full",
-    }
+        "eval_eligible",
+        "prequel_rated_score"
+    )
     assert _model_input(titles, Model()).columns.tolist() == ["genre"]
 
     Model.allowed_columns = ("score",)

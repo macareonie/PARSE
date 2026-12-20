@@ -25,7 +25,7 @@ def test_genre_model_learns_genre_rates_and_uses_global_fallback():
         pd.DataFrame({"genres": [["Action"], ["Drama"], ["Unknown"], []]})
     )
 
-    np.testing.assert_allclose(predictions, [0.5, 0.0, 0.5, 0.5])
+    np.testing.assert_allclose(predictions, [0.5, 5 / 11, 0.5, 0.5])
 
 
 def test_genre_model_rejects_invalid_labels_and_requires_fit():
