@@ -154,6 +154,8 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
             "Media": {
                 "id": 10,
                 "idMal": 123,
+                "averageScore": 82,
+                "popularity": 1000,
                 "genres": ["Drama"],
                 "tags": [],
                 "studios": {"edges": []},
@@ -183,6 +185,8 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
     ratings, metadata = enrich_rated_titles(xml_path, tmp_path, limit=1)
     assert ratings.loc[0, "MAL ID"] == 123
     assert metadata.loc[0, "AniList ID"] == 10
+    assert metadata.loc[0, "Average Score"] == 82
+    assert metadata.loc[0, "Popularity"] == 1000
     assert (tmp_path / "interim" / "mal_rated_titles_sample.parquet").exists()
     assert (tmp_path / "interim" / "anilist_metadata_sample.parquet").exists()
     assert not (tmp_path / "processed" / "rated_titles_sample.parquet").exists()
@@ -192,9 +196,12 @@ def test_pipeline_persists_sample_outputs(tmp_path, monkeypatch):
     assert "isGeneralSpoiler" not in repr(titles.loc[0, "tags"])
     assert "relations" not in titles.columns
     assert relations.empty
-    assert pd.read_parquet(tmp_path / "processed" / "rated_titles_sample.parquet").loc[
-        0, "anilist_id"
-    ] == 10
+    saved_titles = pd.read_parquet(
+        tmp_path / "processed" / "rated_titles_sample.parquet"
+    )
+    assert saved_titles.loc[0, "anilist_id"] == 10
+    assert saved_titles.loc[0, "recv_average_score"] == 82
+    assert saved_titles.loc[0, "recv_popularity"] == 1000
     assert (tmp_path / "raw" / "anilist" / "mal_123.json").exists()
 
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..project_config import get_evaluation_years
+from ..project_config import get_evaluation_years, get_reception_columns
 from .franchise import add_franchise_features
 from .table_schema import rename_reception_columns, standardize_columns
 from .tags import frequent_tag_names_by_id
@@ -38,7 +38,10 @@ def prepare_processed_titles(
 ) -> pd.DataFrame:
     """Build the finalized development title table from interim source tables."""
     tags_by_mal_id = frequent_tag_names_by_id(metadata.to_dict("records"))
-    normalized_ratings = standardize_columns(ratings)
+    normalized_ratings = standardize_columns(ratings).drop(
+        columns=list(get_reception_columns()),
+        errors="ignore",
+    )
     normalized_metadata = standardize_columns(metadata)
     compact_metadata = normalized_metadata.drop(columns=["relations"], errors="ignore")
     compact_metadata["tags"] = compact_metadata["mal_id"].map(

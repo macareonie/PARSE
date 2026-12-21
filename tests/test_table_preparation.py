@@ -28,8 +28,22 @@ def _metadata_row(mal_id, anilist_id, release_date, relations=None):
 def test_builds_relations_and_compact_processed_title_fields():
     ratings = pd.DataFrame(
         [
-            {"MAL ID": 123, "Title": "Current", "Score": 8, "Status": "Completed"},
-            {"MAL ID": 456, "Title": "Prequel", "Score": 9, "Status": "Completed"},
+            {
+                "MAL ID": 123,
+                "Title": "Current",
+                "Score": 8,
+                "Status": "Completed",
+                "Average Score": 10,
+                "Popularity": 20,
+            },
+            {
+                "MAL ID": 456,
+                "Title": "Prequel",
+                "Score": 9,
+                "Status": "Completed",
+                "Average Score": 30,
+                "Popularity": 40,
+            },
         ]
     )
     metadata = pd.DataFrame(

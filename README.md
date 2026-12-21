@@ -59,6 +59,11 @@ requests and missing matches are recorded in
 run, while successful responses (including no-match responses) are loaded from
 cache.
 
+If existing interim metadata predates the reception fields, rerun enrichment
+before preparing tables. It re-extracts `averageScore` and `popularity` from
+the cached AniList responses, so already cached titles do not require new API
+requests.
+
 The interim metadata keeps full tags and relations. Build the processed tables
 separately from those saved interim files:
 
@@ -138,6 +143,18 @@ evaluating this model:
 
 ```powershell
 uv run python -m parse.evaluation.runner --model prequel
+```
+
+Reception fields are enabled only for reception baselines. `reception_score`
+uses the public average score, scaled from 0–100 to 0–1. `reception_popularity`
+is a separate ranking variant using the public popularity count, so its
+contribution can be compared independently rather than mixed with score. Missing
+values are filled with that round's training median. These are current public
+snapshots, not historical values:
+
+```powershell
+uv run python -m parse.evaluation.runner --model reception_score
+uv run python -m parse.evaluation.runner --model reception_popularity
 ```
 
 Results are appended to `results/constant_baseline.csv` by default, with a
