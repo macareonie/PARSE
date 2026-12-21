@@ -9,6 +9,7 @@ import pandas as pd
 
 from ..models.constant import ConstantModel
 from ..models.genre import GenreModel
+from ..models.overlap import OverlapModel
 from ..models.prequel import PrequelModel
 from ..models.reception import ReceptionPopularityModel, ReceptionScoreModel
 from ..project_config import get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
@@ -28,6 +29,7 @@ class RankingModel(Protocol):
 MODEL_REGISTRY: dict[str, type] = {
     "constant": ConstantModel,
     "genre": GenreModel,
+    "overlap": OverlapModel,
     "prequel": PrequelModel,
     "reception_score": ReceptionScoreModel,
     "reception_popularity": ReceptionPopularityModel,

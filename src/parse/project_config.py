@@ -1,5 +1,6 @@
 import json
 from functools import lru_cache
+import math
 from pathlib import Path
 
 
@@ -59,6 +60,32 @@ def get_positive_integer_setting(key: str) -> int:
     if type(value) is not int or value < 1:
         raise ValueError(f"configs/project.json {key} must be a positive integer")
     return value
+
+
+def get_overlap_model_weights() -> dict[str, float]:
+    weights = _load_project_config().get("overlap_model_weights")
+    if (
+        not isinstance(weights, dict)
+        or not weights
+        or any(
+            not isinstance(name, str)
+            or not name
+            or type(weight) not in {int, float}
+            or not math.isfinite(weight)
+            or weight < 0
+            for name, weight in weights.items()
+        )
+        or not any(weight > 0 for weight in weights.values())
+    ):
+        raise ValueError(
+            "configs/project.json overlap_model_weights must be a non-empty "
+            "object of non-negative numeric weights with a positive total"
+        )
+    return {name: float(weight) for name, weight in weights.items()}
+
+
+def get_overlap_top_n() -> int:
+    return get_positive_integer_setting("overlap_top_n")
 
 def get_reception_prefix() -> str:
     prefix = _load_project_config().get("reception_prefix")

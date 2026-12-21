@@ -14,12 +14,10 @@
   "reception_columns": ["average_score", "popularity"],
   "forbidden_columns": ["score", "eval_eligible", "prequel_rated_score"],
   "overlap_model_weights": {
-    "genres": 0.3,
-    "score": 0.25,
-    "studio": 0.05,
-    "type": 0.05,
-    "episode_count": 0.05,
-    "recv_average_score": 0.15,
-    "recv_popularity": 0.15
-  }
+    "genres": 0.5,
+    "studio": 0.2,
+    "type": 0.1,
+    "recv_average_score": 0.2
+  },
+  "overlap_top_n": 3
 }
