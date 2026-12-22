@@ -197,6 +197,13 @@ evaluator rejects `score`, `liked`, `status`, `prequel_score_full`, and
 `prequel_rated_score`; reception features must use the `recv_` prefix and
 require the model to explicitly opt in with `allow_reception_features = True`.
 
+Repeat evaluations with `--repeat N`; each run uses a successive random seed
+for reproducible tie-breaking. Use `--shuffle-labels` for a label-randomization
+control, which permutes only the training labels within each rolling-origin
+split while leaving features and test labels unchanged. Control runs append to
+`results/control_results.csv` by default; `--control-output PATH` changes that
+destination.
+
 | Field                      | Why is this added                                                 | Known before airing    |
 | -------------------------- | ----------------------------------------------------------------- | ---------------------- |
 | Genres                     | Overarching themes of each anime title                            | Yes                    |

@@ -32,6 +32,9 @@ def _configured_years(section: dict, key: str) -> tuple[int, ...]:
         )
     return tuple(years)
 
+def get_random_seed() -> int:
+    return get_positive_integer_setting("random_seed")
+
 
 def get_evaluation_years() -> tuple[tuple[int, ...], tuple[int, ...]]:
     config = _load_project_config()

@@ -12,7 +12,7 @@ from ..models.genre import GenreModel
 from ..models.overlap import OverlapModel
 from ..models.prequel import PrequelModel
 from ..models.reception import ReceptionPopularityModel, ReceptionScoreModel
-from ..project_config import get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
+from ..project_config import get_random_seed, get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
 from .metrics import pooled_metrics, precision_at_k, roc_auc
 from .rolling_origin import rolling_origin_splits
 
@@ -61,14 +61,21 @@ def evaluate_rolling_origin(
     titles: pd.DataFrame,
     model_name: str = "constant",
     test_years: Sequence[int] | None = None,
+    *,
+    shuffle_labels: bool = False,
+    random_seed: int | None = None,
 ) -> pd.DataFrame:
-    """Return yearly and pooled metrics for a registered model."""
+    """Return yearly and pooled metrics, optionally fitting on shuffled labels."""
     if model_name not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model {model_name!r}; choose from {sorted(MODEL_REGISTRY)}")
 
     rating_threshold = get_positive_integer_setting("rating_threshold")
     top_k = get_positive_integer_setting("top_k")
-    seed = get_positive_integer_setting("random_seed")
+    seed = get_random_seed() if random_seed is None else random_seed
+    if type(seed) is not int:
+        raise ValueError("random_seed must be an integer")
+    if type(shuffle_labels) is not bool:
+        raise ValueError("shuffle_labels must be a boolean")
     yearly = []
 
     for year, train, test in rolling_origin_splits(titles, test_years):
@@ -82,7 +89,13 @@ def evaluate_rolling_origin(
         test_labels = test_scores.ge(rating_threshold).astype(int)
 
         model = MODEL_REGISTRY[model_name]()
-        model.fit(_model_input(train, model), train_labels)
+        fit_labels = train_labels
+        if shuffle_labels:
+            shuffled = np.random.default_rng(seed + year).permutation(
+                train_labels.to_numpy()
+            )
+            fit_labels = pd.Series(shuffled, index=train_labels.index)
+        model.fit(_model_input(train, model), fit_labels)
         predictions = np.asarray(
             model.predict_scores(_model_input(test, model)),
             dtype=float,
@@ -115,17 +128,25 @@ def evaluate_rolling_origin(
         )
 
     results = pd.DataFrame(yearly)
-    return pd.concat(
+    results = pd.concat(
         [results, pd.DataFrame([pooled_metrics(results, model_name, top_k)])],
         ignore_index=True,
     )
+    results["random_seed"] = seed
+    results["labels_shuffled"] = shuffle_labels
+    return results
 
 
-def append_results(results: pd.DataFrame, output_path: Path) -> None:
+def append_results(
+    results: pd.DataFrame,
+    output_path: Path,
+    run_sn: int = 0,
+) -> None:
     """Append a run to the results history without replacing earlier runs."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     current = results.copy()
     current.insert(0, "run_id", datetime.now(timezone.utc).isoformat())
+    current.insert(1, "run_sn", run_sn)
     if output_path.exists():
         history = pd.read_csv(output_path)
         combined = pd.concat([history, current], ignore_index=True, sort=False)
@@ -154,15 +175,44 @@ def main() -> None:
         type=Path,
         default=Path("results/model_results.csv"),
     )
+
+    parser.add_argument(
+        "--shuffle-labels",
+        action="store_true",
+        help="Shuffle training labels for a label-randomization control run.",
+    )
+
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Number of evaluations to run with successive random seeds.",
+    )
+
+    parser.add_argument(
+        "--control-output",
+        type=Path,
+        default=Path("results/control_results.csv"),
+    )
+
     args = parser.parse_args()
 
-    results = evaluate_rolling_origin(
-        pd.read_parquet(args.titles),
-        model_name=args.model,
-    )
-    append_results(results, args.output)
-    print(results.to_string(index=False))
-    print(f"Appended {len(results)} rows to {args.output}")
+    if args.repeat < 1:
+        parser.error("--repeat must be a positive integer")
+    titles = pd.read_parquet(args.titles)
+    seed = get_random_seed()
+    output_path = args.control_output if args.shuffle_labels else args.output
+    for run_sn in range(1, args.repeat + 1):
+        run_seed = seed + run_sn - 1
+        results = evaluate_rolling_origin(
+            titles,
+            model_name=args.model,
+            shuffle_labels=args.shuffle_labels,
+            random_seed=run_seed,
+        )
+        append_results(results, output_path, run_sn=run_sn)
+        print(results.to_string(index=False))
+        print(f"Appended {len(results)} rows to {output_path}")
 
 
 if __name__ == "__main__":
