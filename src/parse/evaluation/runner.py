@@ -1,18 +1,20 @@
 import argparse
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 import numpy as np
 import pandas as pd
 
 from ..models.constant import ConstantModel
 from ..models.genre import GenreModel
+from ..models.logistic import LogisticModel
 from ..models.overlap import OverlapModel
 from ..models.prequel import PrequelModel
 from ..models.reception import ReceptionPopularityModel, ReceptionScoreModel
-from ..project_config import get_random_seed, get_forbidden_columns, get_positive_integer_setting, get_reception_prefix
+from ..project_config import get_random_seed, get_forbidden_columns, get_positive_integer_setting, get_reception_prefix, get_regularization_C
 from .metrics import pooled_metrics, precision_at_k, roc_auc
 from .rolling_origin import rolling_origin_splits
 
@@ -26,9 +28,12 @@ class RankingModel(Protocol):
     def predict_scores(self, titles: pd.DataFrame) -> Sequence[float]: ...
 
 
-MODEL_REGISTRY: dict[str, type] = {
+MODEL_REGISTRY: dict[str, Callable[[], RankingModel]] = {
     "constant": ConstantModel,
     "genre": GenreModel,
+    "logistic_a": partial(LogisticModel, "A"),
+    "logistic_b": partial(LogisticModel, "B"),
+    "logistic_c": partial(LogisticModel, "C"),
     "overlap": OverlapModel,
     "prequel": PrequelModel,
     "reception_score": ReceptionScoreModel,
@@ -124,6 +129,8 @@ def evaluate_rolling_origin(
                 "lift": precision / base_rate if base_rate else np.nan,
                 "roc_auc": roc_auc(test_labels, predictions),
                 "auc_pairs": positive_count * negative_count,
+                "random_seed": seed,
+                "C": get_regularization_C(),
             }
         )
 

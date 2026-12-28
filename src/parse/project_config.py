@@ -35,6 +35,12 @@ def _configured_years(section: dict, key: str) -> tuple[int, ...]:
 def get_random_seed() -> int:
     return get_positive_integer_setting("random_seed")
 
+def get_regularization_C() -> float:
+    return get_positive_float_setting("regularization_C")
+
+def get_encoder_min_freq() -> int:
+    return get_positive_integer_setting("encoder_min_freq")
+
 
 def get_evaluation_years() -> tuple[tuple[int, ...], tuple[int, ...]]:
     config = _load_project_config()
@@ -63,6 +69,12 @@ def get_positive_integer_setting(key: str) -> int:
     if type(value) is not int or value < 1:
         raise ValueError(f"configs/project.json {key} must be a positive integer")
     return value
+
+def get_positive_float_setting(key: str) -> float:
+    value = _load_project_config().get(key)
+    if type(value) not in {int, float} or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"configs/project.json {key} must be a positive number")
+    return float(value)
 
 
 def get_overlap_model_weights() -> dict[str, float]:

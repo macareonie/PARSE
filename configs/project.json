@@ -19,5 +19,8 @@
     "type": 0.1,
     "recv_average_score": 0.2
   },
-  "overlap_top_n": 3
+  "overlap_top_n": 3,
+
+  "regularization_C": 0.1,
+  "encoder_min_freq": 3
 }

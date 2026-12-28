@@ -1,32 +1,7 @@
-from collections.abc import Iterable
-import numbers
-
 import numpy as np
 import pandas as pd
 
-
-def _anilist_ids(value: object) -> tuple[int, ...]:
-    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
-        return ()
-    if isinstance(value, (list, tuple, set, np.ndarray)):
-        values: Iterable[object] = value
-    else:
-        values = (value,)
-
-    identifiers = []
-    for item in values:
-        if item is None or (pd.api.types.is_scalar(item) and pd.isna(item)):
-            continue
-        if isinstance(item, bool):
-            raise ValueError("AniList IDs must be integers")
-        try:
-            numeric_id = int(item)
-        except (TypeError, ValueError, OverflowError) as error:
-            raise ValueError(f"Invalid AniList ID: {item!r}") from error
-        if isinstance(item, numbers.Real) and item != numeric_id:
-            raise ValueError(f"Invalid AniList ID: {item!r}")
-        identifiers.append(numeric_id)
-    return tuple(dict.fromkeys(identifiers))
+from .feature_utils import anilist_ids
 
 
 class PrequelModel:
@@ -57,7 +32,7 @@ class PrequelModel:
         self._global_rate = float(labels.mean())
         self._liked_by_anilist_id = {}
         for anilist_id, label in zip(features["anilist_id"], labels):
-            identifiers = _anilist_ids(anilist_id)
+            identifiers = anilist_ids(anilist_id)
             if not identifiers:
                 continue
             identifier = identifiers[0]
@@ -80,7 +55,7 @@ class PrequelModel:
         for value in features["prequel_anilist_ids"]:
             known_prequel_labels = [
                 self._liked_by_anilist_id[identifier]
-                for identifier in _anilist_ids(value)
+                for identifier in anilist_ids(value)
                 if identifier in self._liked_by_anilist_id
             ]
             predictions.append(

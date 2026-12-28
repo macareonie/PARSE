@@ -1,28 +1,8 @@
 from collections import defaultdict
-from collections.abc import Iterable
-
 import numpy as np
 import pandas as pd
 
-
-def _genre_names(value: object) -> tuple[str, ...]:
-    if isinstance(value, str):
-        genres: Iterable[object] = (value,)
-    elif isinstance(value, (list, tuple, set, np.ndarray)):
-        genres = value
-    elif value is None or pd.isna(value):
-        return ()
-    else:
-        raise ValueError("Each genres value must be a string or a collection of strings")
-
-    names = []
-    for genre in genres:
-        if not isinstance(genre, str):
-            raise ValueError("Genre names must be strings")
-        name = genre.strip()
-        if name:
-            names.append(name)
-    return tuple(dict.fromkeys(names))
+from .feature_utils import multi_label_values
 
 
 class GenreModel:
@@ -55,7 +35,7 @@ class GenreModel:
         self._global_rate = float(labels.mean())
 
         for genres, label in zip(features["genres"], labels):
-            for genre in _genre_names(genres):
+            for genre in multi_label_values(genres, feature_name="Genre"):
                 genre_counts[genre] += 1
                 genre_likes[genre] += int(label)
 
@@ -73,7 +53,7 @@ class GenreModel:
 
         predictions = []
         for value in features["genres"]:
-            genres = _genre_names(value)
+            genres = multi_label_values(value, feature_name="Genre")
             rates = [
                 self._genre_rates.get(genre, self._global_rate)
                 for genre in genres

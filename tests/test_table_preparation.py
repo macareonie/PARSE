@@ -14,7 +14,10 @@ def _metadata_row(mal_id, anilist_id, release_date, relations=None):
         "AniList Episode Count": 12,
         "Genres": ["Drama"],
         "Tags": [],
-        "Studios": [{"name": "Studio", "isMain": True}],
+        "Studios": [
+            {"name": "Studio", "isMain": True},
+            {"name": "Supporting Studio", "isMain": False},
+        ],
         "Release Date": release_date,
         "Season": "SPRING",
         "Season Year": int(release_date[:4]),
@@ -100,6 +103,48 @@ def test_builds_relations_and_compact_processed_title_fields():
     assert "average_score" not in titles.columns
     assert current["recv_average_score"] == 82
     assert current["recv_popularity"] == 1000
+    assert current["main_studio"] == "Studio"
+
+
+def test_main_studio_selects_first_main_and_is_missing_without_main():
+    ratings = pd.DataFrame(
+        [
+            {"MAL ID": 1, "Score": 8},
+            {"MAL ID": 2, "Score": 8},
+        ]
+    )
+    metadata = pd.DataFrame(
+        [
+            {
+                **_metadata_row(1, 10, "2010-01-01"),
+                "Studios": [
+                    {"name": "Not Main", "isMain": False},
+                    {"name": "Main One", "isMain": True},
+                    {"name": "Main Two", "isMain": True},
+                ],
+            },
+            {
+                **_metadata_row(2, 20, "2010-01-01"),
+                "Studios": [{"name": "Not Main", "isMain": False}],
+            },
+        ]
+    )
+
+    titles = prepare_processed_titles(
+        ratings,
+        metadata,
+        pd.DataFrame(
+            columns=[
+                "mal_id",
+                "relation_type",
+                "related_mal_id",
+                "related_anilist_id",
+            ]
+        ),
+    ).set_index("mal_id")
+
+    assert titles.loc[1, "main_studio"] == "Main One"
+    assert pd.isna(titles.loc[2, "main_studio"])
 
 
 def test_prequel_flag_does_not_require_related_identifiers():

@@ -8,6 +8,25 @@ from .table_schema import rename_reception_columns, standardize_columns
 from .tags import frequent_tag_names_by_id
 
 
+def _main_studio(studios: object) -> str | None:
+    if studios is None or (
+        pd.api.types.is_scalar(studios) and pd.isna(studios)
+    ):
+        return None
+    if hasattr(studios, "tolist"):
+        studios = studios.tolist()
+    if not isinstance(studios, (list, tuple)):
+        raise ValueError("AniList studios must be a list")
+
+    for studio in studios:
+        if not isinstance(studio, dict):
+            continue
+        name = studio.get("name")
+        if studio.get("isMain") is True and isinstance(name, str) and name.strip():
+            return name.strip()
+    return None
+
+
 def _holdout_flags(release_year: pd.Series) -> pd.Series:
     _, holdout_years = get_evaluation_years()
     return release_year.isin(holdout_years).fillna(False).astype(bool)
@@ -47,6 +66,8 @@ def prepare_processed_titles(
     compact_metadata["tags"] = compact_metadata["mal_id"].map(
         lambda mal_id: tags_by_mal_id.get(int(mal_id), [])
     )
+    if "studios" in compact_metadata.columns:
+        compact_metadata["main_studio"] = compact_metadata["studios"].map(_main_studio)
 
     titles = normalized_ratings.merge(
         compact_metadata,

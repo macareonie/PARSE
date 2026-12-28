@@ -132,6 +132,36 @@ missing genres use the overall training liked rate:
 uv run python -m parse.evaluation.runner --model genre
 ```
 
+The shared logistic-regression pipeline is configured by feature groups.
+`logistic_a` uses only genres as multi-hot features. `logistic_b` adds AniList
+source, format, season, and main studio as one-hot categorical features. Its
+`ColumnTransformer` and classifier are fitted separately on each rolling split's
+training rows; categories not observed in training are ignored. The same model
+supports multi-label, categorical, binary, and numeric column groups for later
+rungs. Each multi-label column, such as genres or tags, is encoded independently
+and its transformed feature names include the source column.
+The preparation step derives `main_studio` from the first AniList studio marked
+`isMain`; titles without a main studio get a missing value.
+
+```powershell
+uv run python -m parse.evaluation.runner --model logistic_a
+uv run python -m parse.evaluation.runner --model logistic_b
+```
+
+`logistic_c` adds the `is_sequel` flag and two prequel features. For each
+rolling split, `prequel_known` indicates whether any linked prequel is in that
+split's training rows, and `prequel_liked` is the mean of those prequels'
+training liked labels (zero when none are known). Prequel IDs and AniList IDs
+are used only to derive these values, not as model features; franchise IDs are
+not encoded as numeric values. Binary relationship flags remain unscaled;
+`prequel_liked` uses the numeric scaler. After fitting a logistic model,
+`get_coefficients()` returns its transformed feature names and coefficients,
+sorted by absolute coefficient magnitude.
+
+```powershell
+uv run python -m parse.evaluation.runner --model logistic_c
+```
+
 The prequel baseline looks up each title's prequels using only the current
 rolling split's training AniList IDs and liked labels. It averages known
 prequel labels, and falls back to the training liked rate when none are
