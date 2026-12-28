@@ -9,7 +9,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MultiLabelBinarizer, OneHotEncoder, StandardScaler
 
-from ..project_config import get_encoder_min_freq, get_random_seed, get_regularization_C
+from ..project_config import get_onehot_encoder_min_freq, get_multilabel_encoder_min_freq, get_random_seed, get_regularization_C
 from .feature_utils import anilist_ids, multi_label_values
 
 
@@ -26,6 +26,20 @@ _FEATURE_GROUPS_BY_RUNG: dict[str, dict[str, tuple[str, ...]]] = {
         "binary": ("is_sequel", "prequel_known"),
         "numeric": ("prequel_liked",),
     },
+    "D": {
+            "multi_label": ("genres","tags"),
+            "categorical": ("source", "anilist_format", "season", "main_studio"),
+            "binary": ("is_sequel", "prequel_known"),
+            "numeric": ("prequel_liked",),
+        },
+    "P": {
+        "binary": ("is_sequel", "prequel_known"),
+        "numeric": ("prequel_liked",),  
+    },
+    "NP": {
+        "multi_label": ("genres","tags"),
+        "categorical": ("source", "anilist_format", "season", "main_studio"),
+    }
 }
 _RELATIONSHIP_FEATURES = {"prequel_known", "prequel_liked"}
 
@@ -33,11 +47,14 @@ _RELATIONSHIP_FEATURES = {"prequel_known", "prequel_liked"}
 class _MultiLabelEncoder(BaseEstimator, TransformerMixin):
     def __init__(self, feature_name: str) -> None:
         self.feature_name = feature_name
+        self.min_frequency = get_multilabel_encoder_min_freq()
 
     def fit(self, values: object, y: object = None) -> "_MultiLabelEncoder":
         del y
         rows = [self._values(value) for value in self._flatten(values)]
-        self.encoder_ = MultiLabelBinarizer(sparse_output=True)
+        counts = pd.Series([value for row in rows for value in row]).value_counts()
+        kept = counts[counts >= self.min_frequency].index.tolist()
+        self.encoder_ = MultiLabelBinarizer(classes=kept, sparse_output=True)
         self.encoder_.fit(rows)
         return self
 
@@ -161,7 +178,7 @@ class LogisticModel:
                             fill_value=_NO_VALUE,
                         ),
                     ),
-                    ("one_hot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=get_encoder_min_freq())),
+                    ("one_hot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=get_onehot_encoder_min_freq())),
                 ]
             )
             transformers.append(

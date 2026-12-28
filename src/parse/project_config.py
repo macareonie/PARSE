@@ -38,8 +38,11 @@ def get_random_seed() -> int:
 def get_regularization_C() -> float:
     return get_positive_float_setting("regularization_C")
 
-def get_encoder_min_freq() -> int:
-    return get_positive_integer_setting("encoder_min_freq")
+def get_onehot_encoder_min_freq() -> int:
+    return get_positive_integer_setting("onehot_encoder_min_freq")
+
+def get_multilabel_encoder_min_freq() -> int:
+    return get_positive_integer_setting("multilabel_encoder_min_freq")
 
 
 def get_evaluation_years() -> tuple[tuple[int, ...], tuple[int, ...]]:

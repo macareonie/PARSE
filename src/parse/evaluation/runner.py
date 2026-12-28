@@ -34,6 +34,9 @@ MODEL_REGISTRY: dict[str, Callable[[], RankingModel]] = {
     "logistic_a": partial(LogisticModel, "A"),
     "logistic_b": partial(LogisticModel, "B"),
     "logistic_c": partial(LogisticModel, "C"),
+    "logistic_d": partial(LogisticModel, "D"),
+    "logistic_p": partial(LogisticModel, "P"),
+    "logistic_np": partial(LogisticModel, "NP"),
     "overlap": OverlapModel,
     "prequel": PrequelModel,
     "reception_score": ReceptionScoreModel,
@@ -82,6 +85,8 @@ def evaluate_rolling_origin(
     if type(shuffle_labels) is not bool:
         raise ValueError("shuffle_labels must be a boolean")
     yearly = []
+
+    model = None
 
     for year, train, test in rolling_origin_splits(titles, test_years):
         if test.empty:
@@ -141,6 +146,8 @@ def evaluate_rolling_origin(
     )
     results["random_seed"] = seed
     results["labels_shuffled"] = shuffle_labels
+
+    print(model.get_coefficients().sort_values(by="absolute_coefficient", ascending=False).head(10).to_string(index=False) if model else "No model coefficients available")
     return results
 
 
@@ -218,7 +225,7 @@ def main() -> None:
             random_seed=run_seed,
         )
         append_results(results, output_path, run_sn=run_sn)
-        print(results.to_string(index=False))
+        # print(results.to_string(index=False))
         print(f"Appended {len(results)} rows to {output_path}")
 
 
