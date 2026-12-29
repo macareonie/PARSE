@@ -1,8 +1,21 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from parse.evaluation.runner import MODEL_REGISTRY, _model_input, evaluate_rolling_origin
 from parse.models.logistic import LogisticModel
+
+
+@pytest.fixture(autouse=True)
+def _include_small_test_categories(monkeypatch):
+    monkeypatch.setattr(
+        "parse.models.logistic.get_multilabel_encoder_min_freq",
+        lambda: 1,
+    )
+    monkeypatch.setattr(
+        "parse.models.logistic.get_onehot_encoder_min_freq",
+        lambda: 1,
+    )
 
 
 def test_logistic_model_rung_a_fits_multihot_genres():

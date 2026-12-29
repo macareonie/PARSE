@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -11,6 +12,7 @@ from sklearn.preprocessing import MultiLabelBinarizer, OneHotEncoder, StandardSc
 
 from ..project_config import get_onehot_encoder_min_freq, get_multilabel_encoder_min_freq, get_random_seed, get_regularization_C
 from .feature_utils import anilist_ids, multi_label_values
+from .synopsis import SynopsisEmbeddingTransformer
 
 
 _NO_VALUE = "__no_value__"
@@ -32,6 +34,13 @@ _FEATURE_GROUPS_BY_RUNG: dict[str, dict[str, tuple[str, ...]]] = {
             "binary": ("is_sequel", "prequel_known"),
             "numeric": ("prequel_liked",),
         },
+    "E": {
+        "multi_label": ("genres", "tags"),
+        "categorical": ("source", "anilist_format", "season", "main_studio"),
+        "binary": ("is_sequel", "prequel_known"),
+        "numeric": ("prequel_liked",),
+        "synopsis": ("synopsis",),
+    },
     "P": {
         "binary": ("is_sequel", "prequel_known"),
         "numeric": ("prequel_liked",),  
@@ -118,7 +127,13 @@ class LogisticModel:
                 raise ValueError(f"Unsupported logistic rung {rung!r}")
             feature_groups = _FEATURE_GROUPS_BY_RUNG[rung]
 
-        supported_groups = {"multi_label", "categorical", "binary", "numeric"}
+        supported_groups = {
+            "multi_label",
+            "categorical",
+            "binary",
+            "numeric",
+            "synopsis",
+        }
         unknown_groups = set(feature_groups).difference(supported_groups)
         if unknown_groups:
             raise ValueError(
@@ -194,6 +209,20 @@ class LogisticModel:
                 ]
             )
             transformers.append(("numeric", numeric_pipeline, list(columns)))
+        if columns := self.feature_groups.get("synopsis"):
+            synopsis_pipeline = Pipeline(
+                [
+                    ("embedding", SynopsisEmbeddingTransformer()),
+                    (
+                        "pca",
+                        PCA(n_components=20, random_state=get_random_seed()),
+                    ),
+                    ("scaler", StandardScaler()),
+                ]
+            )
+            transformers.append(
+                ("synopsis", synopsis_pipeline, list(columns))
+            )
 
         preprocessor = ColumnTransformer(
             transformers,

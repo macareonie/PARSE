@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from parse.evaluation.metrics import pooled_metrics, precision_at_k, roc_auc
+from parse.evaluation.metrics import pooled_metrics, precision_at_k, rank_order, roc_auc
 from parse.evaluation.runner import (
     MODEL_REGISTRY,
     _model_input,
@@ -44,6 +44,9 @@ def test_precision_at_k_uses_reproducible_random_tie_breaks():
     assert first == repeat
     assert 0 <= first <= 1
     assert 0 <= other_seed <= 1
+    order = rank_order(scores, seed=42)
+    assert set(order) == set(range(len(scores)))
+    assert first == np.asarray(labels)[order[:5]].mean()
 
 
 def test_auc_is_half_for_constant_scores_and_nan_for_one_class():

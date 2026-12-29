@@ -162,6 +162,19 @@ sorted by absolute coefficient magnitude.
 uv run python -m parse.evaluation.runner --model logistic_c
 ```
 
+`logistic_e` adds synopsis text to rung D. It strips HTML and normalizes
+whitespace, encodes non-empty synopses with the pretrained
+`sentence-transformers/all-MiniLM-L6-v2` model, and represents missing synopsis
+text with a zero embedding. The model weights are downloaded on first use and
+inference runs locally. Each rolling split fits seeded 20-component PCA and
+scales the resulting components using that split's training rows only. The
+embedding model is reused from the local cache; reruns still refit PCA on each
+training split.
+
+```powershell
+uv run python -m parse.evaluation.runner --model logistic_e
+```
+
 The prequel baseline looks up each title's prequels using only the current
 rolling split's training AniList IDs and liked labels. It averages known
 prequel labels, and falls back to the training liked rate when none are
@@ -232,7 +245,32 @@ for reproducible tie-breaking. Use `--shuffle-labels` for a label-randomization
 control, which permutes only the training labels within each rolling-origin
 split while leaving features and test labels unchanged. Control runs append to
 `results/control_results.csv` by default; `--control-output PATH` changes that
-destination.
+destination. Each evaluation run also writes one Parquet file under
+`results/predictions/` (change with `--predictions-dir PATH`). Each row is a
+held-out title with its metadata, actual score/liked label, predicted score,
+deterministic rank and top-k selection, plus the run ID. `prequel_known` marks
+whether that title has at least one prequel in that split's training rows; it
+is nullable when prequel metadata is unavailable. Use `run_id` to join a
+prediction file to its metric rows in the results history. Control prediction
+files are prefixed with `control_`.
+
+To compare AUC separately for candidates with a prequel known in that test
+year's training rows versus those without one, summarize the saved prediction
+files:
+
+```powershell
+uv run python -m parse.evaluation.prediction_groups
+```
+
+The script writes yearly rows and a pooled row for each model, run, and group
+to `results/prequel_group_metrics.csv`. Pooled AUC combines within-year AUCs
+weighted by each group's liked × not-liked pair count, so it does not compare
+prediction scores across years. The table also includes title count, liked
+count, base rate, and pair count; one-class yearly groups have an undefined AUC.
+Use `--input PATH` to summarize one Parquet file or another prediction
+directory, and `--output PATH` to choose the summary location. The counts
+describe group size and class balance; they are not a statistical significance
+test.
 
 | Field                      | Why is this added                                                 | Known before airing    |
 | -------------------------- | ----------------------------------------------------------------- | ---------------------- |

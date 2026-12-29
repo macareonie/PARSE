@@ -27,16 +27,13 @@ def roc_auc(labels: Sequence[int], scores: Sequence[float]) -> float:
     return float(roc_auc_score(actual, predicted))
 
 
-def precision_at_k(
-    labels: Sequence[int],
-    scores: Sequence[float],
-    k: int,
-    seed: int,
-) -> float:
-    """Calculate Precision@k with reproducible random ordering for score ties."""
-    actual, predicted = _validate(labels, scores)
-    if not isinstance(k, int) or isinstance(k, bool) or k < 1:
-        raise ValueError("k must be a positive integer")
+def rank_order(scores: Sequence[float], seed: int) -> np.ndarray:
+    """Return candidate indexes ordered by descending score with seeded tie breaks."""
+    predicted = np.asarray(scores, dtype=float)
+    if predicted.ndim != 1 or not len(predicted):
+        raise ValueError("Scores must be a non-empty one-dimensional sequence")
+    if not np.isfinite(predicted).all():
+        raise ValueError("Scores must all be finite")
 
     rng = np.random.default_rng(seed)
     order = np.argsort(-predicted, kind="stable")
@@ -48,8 +45,21 @@ def precision_at_k(
             end += 1
         ranked.extend(rng.permutation(order[start:end]))
         start = end
+    return np.asarray(ranked, dtype=int)
 
-    selected = np.asarray(ranked[:k], dtype=int)
+
+def precision_at_k(
+    labels: Sequence[int],
+    scores: Sequence[float],
+    k: int,
+    seed: int,
+) -> float:
+    """Calculate Precision@k with reproducible random ordering for score ties."""
+    actual, predicted = _validate(labels, scores)
+    if not isinstance(k, int) or isinstance(k, bool) or k < 1:
+        raise ValueError("k must be a positive integer")
+
+    selected = rank_order(predicted, seed)[:k]
     return float(actual[selected].mean())
 
 

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Callable, Protocol
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -14,8 +15,9 @@ from ..models.logistic import LogisticModel
 from ..models.overlap import OverlapModel
 from ..models.prequel import PrequelModel
 from ..models.reception import ReceptionPopularityModel, ReceptionScoreModel
+from ..models.feature_utils import anilist_ids
 from ..project_config import get_random_seed, get_forbidden_columns, get_positive_integer_setting, get_reception_prefix, get_regularization_C
-from .metrics import pooled_metrics, precision_at_k, roc_auc
+from .metrics import pooled_metrics, precision_at_k, rank_order, roc_auc
 from .rolling_origin import rolling_origin_splits
 
 class RankingModel(Protocol):
@@ -35,6 +37,7 @@ MODEL_REGISTRY: dict[str, Callable[[], RankingModel]] = {
     "logistic_b": partial(LogisticModel, "B"),
     "logistic_c": partial(LogisticModel, "C"),
     "logistic_d": partial(LogisticModel, "D"),
+    "logistic_e": partial(LogisticModel, "E"),
     "logistic_p": partial(LogisticModel, "P"),
     "logistic_np": partial(LogisticModel, "NP"),
     "overlap": OverlapModel,
@@ -65,6 +68,49 @@ def _model_input(titles: pd.DataFrame, model: RankingModel) -> pd.DataFrame:
     return titles.loc[:, list(columns)]
 
 
+def _new_run_id() -> str:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    return f"{timestamp}-{uuid4().hex[:8]}"
+
+
+def _prequel_known_flags(train: pd.DataFrame, test: pd.DataFrame) -> pd.Series:
+    required = {"anilist_id", "prequel_anilist_ids"}
+    if not required.issubset(train.columns) or "prequel_anilist_ids" not in test:
+        return pd.Series(pd.NA, index=test.index, dtype="boolean")
+
+    training_ids = {
+        identifier
+        for value in train["anilist_id"]
+        for identifier in anilist_ids(value)
+    }
+    known_flags = []
+    own_ids_available = "anilist_id" in test.columns
+    own_ids = test["anilist_id"] if own_ids_available else [()] * len(test)
+    for own_value, prequel_value in zip(own_ids, test["prequel_anilist_ids"]):
+        own_ids_for_title = set(anilist_ids(own_value))
+        known_flags.append(
+            any(
+                identifier in training_ids and identifier not in own_ids_for_title
+                for identifier in anilist_ids(prequel_value)
+            )
+        )
+    return pd.Series(known_flags, index=test.index, dtype="boolean")
+
+
+def _save_predictions(predictions: pd.DataFrame, output_path: Path) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists():
+        raise FileExistsError(f"Prediction file already exists: {output_path}")
+    temporary_path = output_path.with_name(
+        f".{output_path.stem}.{uuid4().hex}.tmp.parquet"
+    )
+    try:
+        predictions.to_parquet(temporary_path, index=False)
+        temporary_path.replace(output_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def evaluate_rolling_origin(
     titles: pd.DataFrame,
     model_name: str = "constant",
@@ -72,6 +118,8 @@ def evaluate_rolling_origin(
     *,
     shuffle_labels: bool = False,
     random_seed: int | None = None,
+    predictions_path: Path | None = None,
+    run_id: str | None = None,
 ) -> pd.DataFrame:
     """Return yearly and pooled metrics, optionally fitting on shuffled labels."""
     if model_name not in MODEL_REGISTRY:
@@ -85,6 +133,9 @@ def evaluate_rolling_origin(
     if type(shuffle_labels) is not bool:
         raise ValueError("shuffle_labels must be a boolean")
     yearly = []
+    prediction_rows = []
+    if predictions_path is not None and run_id is None:
+        run_id = _new_run_id()
 
     model = None
 
@@ -122,6 +173,26 @@ def evaluate_rolling_origin(
         negative_count = len(test_labels) - positive_count
         base_rate = positive_count / len(test_labels)
         precision = precision_at_k(test_labels, predictions, top_k, seed + year)
+        if predictions_path is not None:
+            order = rank_order(predictions, seed + year)
+            ranks = np.empty(len(order), dtype=int)
+            ranks[order] = np.arange(1, len(order) + 1)
+            prediction_table = test.drop(columns=["score"]).copy()
+            prediction_table["run_id"] = run_id
+            prediction_table["model_name"] = model_name
+            prediction_table["test_year"] = year
+            prediction_table["random_seed"] = seed
+            prediction_table["labels_shuffled"] = shuffle_labels
+            prediction_table["actual_score"] = test_scores.to_numpy()
+            prediction_table["actual_liked"] = test_labels.to_numpy()
+            prediction_table["predicted_score"] = predictions
+            prediction_table["rank"] = ranks
+            prediction_table[f"selected_at_{top_k}"] = ranks <= top_k
+            prediction_table["prequel_known"] = _prequel_known_flags(
+                train,
+                test,
+            )
+            prediction_rows.append(prediction_table)
         yearly.append(
             {
                 "model_name": model_name,
@@ -147,7 +218,15 @@ def evaluate_rolling_origin(
     results["random_seed"] = seed
     results["labels_shuffled"] = shuffle_labels
 
-    print(model.get_coefficients().sort_values(by="absolute_coefficient", ascending=False).head(10).to_string(index=False) if model else "No model coefficients available")
+    if predictions_path is not None:
+        _save_predictions(
+            pd.concat(prediction_rows, ignore_index=True),
+            predictions_path,
+        )
+
+    get_coefficients = getattr(model, "get_coefficients", None)
+    if callable(get_coefficients):
+        print(get_coefficients().head(10).to_string(index=False))
     return results
 
 
@@ -155,11 +234,13 @@ def append_results(
     results: pd.DataFrame,
     output_path: Path,
     run_sn: int = 0,
-) -> None:
+    run_id: str | None = None,
+) -> str:
     """Append a run to the results history without replacing earlier runs."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     current = results.copy()
-    current.insert(0, "run_id", datetime.now(timezone.utc).isoformat())
+    run_id = run_id or _new_run_id()
+    current.insert(0, "run_id", run_id)
     current.insert(1, "run_sn", run_sn)
     if output_path.exists():
         history = pd.read_csv(output_path)
@@ -172,6 +253,7 @@ def append_results(
     )
     combined.to_csv(temporary_path, index=False)
     temporary_path.replace(output_path)
+    return run_id
 
 
 def main() -> None:
@@ -208,6 +290,12 @@ def main() -> None:
         type=Path,
         default=Path("results/control_results.csv"),
     )
+    parser.add_argument(
+        "--predictions-dir",
+        type=Path,
+        default=Path("results/predictions"),
+        help="Directory for one Parquet prediction table per evaluation run.",
+    )
 
     args = parser.parse_args()
 
@@ -218,16 +306,24 @@ def main() -> None:
     output_path = args.control_output if args.shuffle_labels else args.output
     for run_sn in range(1, args.repeat + 1):
         run_seed = seed + run_sn - 1
+        run_id = _new_run_id()
+        control_prefix = "control_" if args.shuffle_labels else ""
+        predictions_path = (
+            args.predictions_dir
+            / f"{control_prefix}{args.model}_{run_id}.parquet"
+        )
         results = evaluate_rolling_origin(
             titles,
             model_name=args.model,
             shuffle_labels=args.shuffle_labels,
             random_seed=run_seed,
+            predictions_path=predictions_path,
+            run_id=run_id,
         )
-        append_results(results, output_path, run_sn=run_sn)
+        append_results(results, output_path, run_sn=run_sn, run_id=run_id)
         # print(results.to_string(index=False))
         print(f"Appended {len(results)} rows to {output_path}")
-
+        print(f"Saved predictions to {predictions_path}")
 
 if __name__ == "__main__":
     main()
