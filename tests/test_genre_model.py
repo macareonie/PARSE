@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from parse.evaluation.runner import MODEL_REGISTRY, evaluate_rolling_origin
-from parse.models.genre import GenreModel
+from parse.models.baselines.genre import GenreModel
 
 
 def test_genre_model_learns_genre_rates_and_uses_global_fallback():

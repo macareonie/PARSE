@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from parse.evaluation.runner import MODEL_REGISTRY, _model_input, evaluate_rolling_origin
-from parse.models.overlap import OverlapModel
+from parse.models.baselines.overlap import OverlapModel
 from parse.project_config import get_overlap_model_weights, get_overlap_top_n
 
 
@@ -71,7 +71,7 @@ def test_overlap_model_uses_training_liked_rows_and_base_rate_when_none_liked():
 
 def test_genres_and_studios_use_jaccard_similarity(monkeypatch):
     monkeypatch.setattr(
-        "parse.models.overlap.get_overlap_model_weights",
+        "parse.models.baselines.overlap.get_overlap_model_weights",
         lambda: {"genres": 1.0, "studio": 1.0},
     )
     model = OverlapModel()
@@ -99,7 +99,7 @@ def test_genres_and_studios_use_jaccard_similarity(monkeypatch):
 
 def test_type_similarity_gives_partial_credit_for_different_types(monkeypatch):
     monkeypatch.setattr(
-        "parse.models.overlap.get_overlap_model_weights",
+        "parse.models.baselines.overlap.get_overlap_model_weights",
         lambda: {"type": 1.0},
     )
     model = OverlapModel()
@@ -112,7 +112,7 @@ def test_type_similarity_gives_partial_credit_for_different_types(monkeypatch):
 
 def test_reception_score_similarity_decreases_with_score_difference(monkeypatch):
     monkeypatch.setattr(
-        "parse.models.overlap.get_overlap_model_weights",
+        "parse.models.baselines.overlap.get_overlap_model_weights",
         lambda: {"recv_average_score": 1.0},
     )
     model = OverlapModel()
@@ -138,7 +138,7 @@ def test_configured_overlap_features_exclude_removed_fields():
 
 def test_removing_a_configured_weight_removes_that_feature(monkeypatch):
     monkeypatch.setattr(
-        "parse.models.overlap.get_overlap_model_weights",
+        "parse.models.baselines.overlap.get_overlap_model_weights",
         lambda: {"genres": 1.0},
     )
     model = OverlapModel()

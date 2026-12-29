@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from .feature_utils import anilist_ids
+from ..feature_utils import anilist_ids
 
 
 class PrequelModel:

@@ -9,7 +9,7 @@ from parse.evaluation.runner import (
     append_results,
     evaluate_rolling_origin,
 )
-from parse.models.constant import ConstantModel
+from parse.models.baselines.constant import ConstantModel
 from parse.project_config import get_forbidden_columns, get_reception_columns, get_reception_prefix
 
 FORBIDDEN_COLUMNS = get_forbidden_columns()

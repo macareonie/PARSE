@@ -33,7 +33,7 @@ def _use_fake_sentence_model(monkeypatch):
         lambda model_name: _FakeSentenceModel(),
     )
     monkeypatch.setattr(
-        "parse.models.logistic.get_multilabel_encoder_min_freq",
+        "parse.models.feature_transformers.get_multilabel_encoder_min_freq",
         lambda: 1,
     )
     monkeypatch.setattr(

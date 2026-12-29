@@ -9,7 +9,7 @@ from parse.models.logistic import LogisticModel
 @pytest.fixture(autouse=True)
 def _include_small_test_categories(monkeypatch):
     monkeypatch.setattr(
-        "parse.models.logistic.get_multilabel_encoder_min_freq",
+        "parse.models.feature_transformers.get_multilabel_encoder_min_freq",
         lambda: 1,
     )
     monkeypatch.setattr(

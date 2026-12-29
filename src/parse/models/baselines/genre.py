@@ -2,7 +2,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
-from .feature_utils import multi_label_values
+from ..feature_utils import multi_label_values
 
 
 class GenreModel:

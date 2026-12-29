@@ -2,16 +2,20 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import PCA
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import MultiLabelBinarizer, OneHotEncoder, StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from ..project_config import get_onehot_encoder_min_freq, get_multilabel_encoder_min_freq, get_random_seed, get_regularization_C
-from .feature_utils import anilist_ids, multi_label_values
+from ..project_config import (
+    get_onehot_encoder_min_freq,
+    get_random_seed,
+    get_regularization_C,
+)
+from .feature_transformers import MultiLabelEncoder
+from .feature_utils import anilist_ids
 from .synopsis import SynopsisEmbeddingTransformer
 
 
@@ -29,11 +33,11 @@ _FEATURE_GROUPS_BY_RUNG: dict[str, dict[str, tuple[str, ...]]] = {
         "numeric": ("prequel_liked",),
     },
     "D": {
-            "multi_label": ("genres","tags"),
-            "categorical": ("source", "anilist_format", "season", "main_studio"),
-            "binary": ("is_sequel", "prequel_known"),
-            "numeric": ("prequel_liked",),
-        },
+        "multi_label": ("genres", "tags"),
+        "categorical": ("source", "anilist_format", "season", "main_studio"),
+        "binary": ("is_sequel", "prequel_known"),
+        "numeric": ("prequel_liked",),
+    },
     "E": {
         "multi_label": ("genres", "tags"),
         "categorical": ("source", "anilist_format", "season", "main_studio"),
@@ -43,71 +47,14 @@ _FEATURE_GROUPS_BY_RUNG: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "P": {
         "binary": ("is_sequel", "prequel_known"),
-        "numeric": ("prequel_liked",),  
+        "numeric": ("prequel_liked",),
     },
     "NP": {
-        "multi_label": ("genres","tags"),
+        "multi_label": ("genres", "tags"),
         "categorical": ("source", "anilist_format", "season", "main_studio"),
-    }
+    },
 }
 _RELATIONSHIP_FEATURES = {"prequel_known", "prequel_liked"}
-
-
-class _MultiLabelEncoder(BaseEstimator, TransformerMixin):
-    def __init__(self, feature_name: str) -> None:
-        self.feature_name = feature_name
-        self.min_frequency = get_multilabel_encoder_min_freq()
-
-    def fit(self, values: object, y: object = None) -> "_MultiLabelEncoder":
-        del y
-        rows = [self._values(value) for value in self._flatten(values)]
-        counts = pd.Series([value for row in rows for value in row]).value_counts()
-        kept = counts[counts >= self.min_frequency].index.tolist()
-        self.encoder_ = MultiLabelBinarizer(classes=kept, sparse_output=True)
-        self.encoder_.fit(rows)
-        return self
-
-    def transform(self, values: object) -> object:
-        rows = [self._values(value) for value in self._flatten(values)]
-        known_values = set(self.encoder_.classes_)
-        rows = [
-            tuple(value for value in row if value in known_values)
-            for row in rows
-        ]
-        return self.encoder_.transform(rows)
-
-    def _values(self, value: object) -> tuple[str, ...]:
-        return multi_label_values(
-            value,
-            missing_value=_NO_VALUE,
-            casefold=True,
-            feature_name=self.feature_name,
-        )
-
-    @staticmethod
-    def _flatten(values: object) -> list[object]:
-        if isinstance(values, pd.DataFrame):
-            if values.shape[1] != 1:
-                raise ValueError("Each multi-label transformer expects one column")
-            return values.iloc[:, 0].tolist()
-        array = np.asarray(values, dtype=object)
-        if array.ndim == 2:
-            if array.shape[1] != 1:
-                raise ValueError("Each multi-label transformer expects one column")
-            return array[:, 0].tolist()
-        if array.ndim != 1:
-            raise ValueError("Multi-label input must be one-dimensional")
-        return array.tolist()
-
-    def get_feature_names_out(
-        self,
-        input_features: Sequence[str] | None = None,
-    ) -> np.ndarray:
-        del input_features
-        return np.asarray(
-            [f"{self.feature_name}__{value}" for value in self.encoder_.classes_],
-            dtype=object,
-        )
 
 
 class LogisticModel:
@@ -178,7 +125,7 @@ class LogisticModel:
             transformers.extend(
                 (
                     f"multi_label_{column}",
-                    _MultiLabelEncoder(column),
+                    MultiLabelEncoder(column),
                     [column],
                 )
                 for column in columns
@@ -193,7 +140,13 @@ class LogisticModel:
                             fill_value=_NO_VALUE,
                         ),
                     ),
-                    ("one_hot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=get_onehot_encoder_min_freq())),
+                    (
+                        "one_hot",
+                        OneHotEncoder(
+                            handle_unknown="infrequent_if_exist",
+                            min_frequency=get_onehot_encoder_min_freq(),
+                        ),
+                    ),
                 ]
             )
             transformers.append(
@@ -234,7 +187,11 @@ class LogisticModel:
                 ("preprocessor", preprocessor),
                 (
                     "classifier",
-                    LogisticRegression(max_iter=1000, random_state=get_random_seed(), C=get_regularization_C()),
+                    LogisticRegression(
+                        max_iter=1000,
+                        random_state=get_random_seed(),
+                        C=get_regularization_C(),
+                    ),
                 ),
             ]
         )

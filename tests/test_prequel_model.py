@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from parse.evaluation.runner import MODEL_REGISTRY, _model_input, evaluate_rolling_origin
-from parse.models.prequel import PrequelModel
+from parse.models.baselines.prequel import PrequelModel
 
 
 def test_prequel_model_averages_known_prequel_labels_and_uses_base_rate():

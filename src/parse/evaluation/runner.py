@@ -1,23 +1,22 @@
 import argparse
 from collections.abc import Sequence
-from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Callable, Protocol
-from uuid import uuid4
 
 import numpy as np
 import pandas as pd
 
-from ..models.constant import ConstantModel
-from ..models.genre import GenreModel
+from ..models.baselines.constant import ConstantModel
+from ..models.baselines.genre import GenreModel
 from ..models.logistic import LogisticModel
-from ..models.overlap import OverlapModel
-from ..models.prequel import PrequelModel
-from ..models.reception import ReceptionPopularityModel, ReceptionScoreModel
-from ..models.feature_utils import anilist_ids
+from ..models.baselines.overlap import OverlapModel
+from ..models.baselines.prequel import PrequelModel
+from ..models.baselines.reception import ReceptionPopularityModel, ReceptionScoreModel
 from ..project_config import get_random_seed, get_forbidden_columns, get_positive_integer_setting, get_reception_prefix, get_regularization_C
-from .metrics import pooled_metrics, precision_at_k, rank_order, roc_auc
+from .metrics import pooled_metrics, precision_at_k, roc_auc
+from .prediction_artifacts import build_prediction_table, save_predictions
+from .run_history import append_results, new_run_id as _new_run_id
 from .rolling_origin import rolling_origin_splits
 
 class RankingModel(Protocol):
@@ -66,49 +65,6 @@ def _model_input(titles: pd.DataFrame, model: RankingModel) -> pd.DataFrame:
     if missing:
         raise ValueError("Missing model input columns: " + ", ".join(sorted(missing)))
     return titles.loc[:, list(columns)]
-
-
-def _new_run_id() -> str:
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    return f"{timestamp}-{uuid4().hex[:8]}"
-
-
-def _prequel_known_flags(train: pd.DataFrame, test: pd.DataFrame) -> pd.Series:
-    required = {"anilist_id", "prequel_anilist_ids"}
-    if not required.issubset(train.columns) or "prequel_anilist_ids" not in test:
-        return pd.Series(pd.NA, index=test.index, dtype="boolean")
-
-    training_ids = {
-        identifier
-        for value in train["anilist_id"]
-        for identifier in anilist_ids(value)
-    }
-    known_flags = []
-    own_ids_available = "anilist_id" in test.columns
-    own_ids = test["anilist_id"] if own_ids_available else [()] * len(test)
-    for own_value, prequel_value in zip(own_ids, test["prequel_anilist_ids"]):
-        own_ids_for_title = set(anilist_ids(own_value))
-        known_flags.append(
-            any(
-                identifier in training_ids and identifier not in own_ids_for_title
-                for identifier in anilist_ids(prequel_value)
-            )
-        )
-    return pd.Series(known_flags, index=test.index, dtype="boolean")
-
-
-def _save_predictions(predictions: pd.DataFrame, output_path: Path) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    if output_path.exists():
-        raise FileExistsError(f"Prediction file already exists: {output_path}")
-    temporary_path = output_path.with_name(
-        f".{output_path.stem}.{uuid4().hex}.tmp.parquet"
-    )
-    try:
-        predictions.to_parquet(temporary_path, index=False)
-        temporary_path.replace(output_path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
 
 
 def evaluate_rolling_origin(
@@ -174,25 +130,21 @@ def evaluate_rolling_origin(
         base_rate = positive_count / len(test_labels)
         precision = precision_at_k(test_labels, predictions, top_k, seed + year)
         if predictions_path is not None:
-            order = rank_order(predictions, seed + year)
-            ranks = np.empty(len(order), dtype=int)
-            ranks[order] = np.arange(1, len(order) + 1)
-            prediction_table = test.drop(columns=["score"]).copy()
-            prediction_table["run_id"] = run_id
-            prediction_table["model_name"] = model_name
-            prediction_table["test_year"] = year
-            prediction_table["random_seed"] = seed
-            prediction_table["labels_shuffled"] = shuffle_labels
-            prediction_table["actual_score"] = test_scores.to_numpy()
-            prediction_table["actual_liked"] = test_labels.to_numpy()
-            prediction_table["predicted_score"] = predictions
-            prediction_table["rank"] = ranks
-            prediction_table[f"selected_at_{top_k}"] = ranks <= top_k
-            prediction_table["prequel_known"] = _prequel_known_flags(
-                train,
-                test,
+            prediction_rows.append(
+                build_prediction_table(
+                    train,
+                    test,
+                    model_name=model_name,
+                    run_id=run_id,
+                    test_year=year,
+                    random_seed=seed,
+                    labels_shuffled=shuffle_labels,
+                    actual_scores=test_scores,
+                    actual_labels=test_labels,
+                    predicted_scores=predictions,
+                    top_k=top_k,
+                )
             )
-            prediction_rows.append(prediction_table)
         yearly.append(
             {
                 "model_name": model_name,
@@ -219,7 +171,7 @@ def evaluate_rolling_origin(
     results["labels_shuffled"] = shuffle_labels
 
     if predictions_path is not None:
-        _save_predictions(
+        save_predictions(
             pd.concat(prediction_rows, ignore_index=True),
             predictions_path,
         )
@@ -228,32 +180,6 @@ def evaluate_rolling_origin(
     if callable(get_coefficients):
         print(get_coefficients().head(10).to_string(index=False))
     return results
-
-
-def append_results(
-    results: pd.DataFrame,
-    output_path: Path,
-    run_sn: int = 0,
-    run_id: str | None = None,
-) -> str:
-    """Append a run to the results history without replacing earlier runs."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    current = results.copy()
-    run_id = run_id or _new_run_id()
-    current.insert(0, "run_id", run_id)
-    current.insert(1, "run_sn", run_sn)
-    if output_path.exists():
-        history = pd.read_csv(output_path)
-        combined = pd.concat([history, current], ignore_index=True, sort=False)
-    else:
-        combined = current
-
-    temporary_path = output_path.with_name(
-        f"{output_path.stem}.tmp{output_path.suffix}"
-    )
-    combined.to_csv(temporary_path, index=False)
-    temporary_path.replace(output_path)
-    return run_id
 
 
 def main() -> None:

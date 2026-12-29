@@ -3,7 +3,7 @@ import numbers
 import numpy as np
 import pandas as pd
 
-from ..project_config import get_overlap_model_weights, get_overlap_top_n
+from ...project_config import get_overlap_model_weights, get_overlap_top_n
 
 
 _COLUMN_BY_WEIGHT = {

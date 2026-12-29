@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from parse.evaluation.runner import MODEL_REGISTRY, _model_input, evaluate_rolling_origin
-from parse.models.reception import ReceptionPopularityModel, ReceptionScoreModel
+from parse.models.baselines.reception import ReceptionPopularityModel, ReceptionScoreModel
 
 
 @pytest.mark.parametrize(
