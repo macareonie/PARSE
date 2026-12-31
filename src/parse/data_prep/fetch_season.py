@@ -26,6 +26,7 @@ query ($season: MediaSeason, $year: Int, $page: Int) {
     ) {
       id
       idMal
+      type
       title { romaji english }
       format
       episodes
@@ -37,6 +38,14 @@ query ($season: MediaSeason, $year: Int, $page: Int) {
       genres
       description(asHtml: false)
       studios { edges { isMain node { name } } }
+      relations {
+        edges {
+          relationType
+          node { id idMal type format title { romaji english } }
+        }
+      }
+      averageScore
+      popularity
     }
   }
 }
@@ -183,7 +192,7 @@ def fetch_season(
         raw_path,
         {
             "endpoint": API_URL,
-                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
             "season": season,
             "year": year,
             "format_filter": "TV",

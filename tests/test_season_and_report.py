@@ -4,6 +4,7 @@ import pandas as pd
 
 from parse.data_prep.data_report import generate_data_report
 from parse.data_prep.fetch_season import fetch_season
+from parse.data_prep.season_candidates import season_candidates
 from parse.data_prep.tags import filtered_tag_names
 
 
@@ -127,6 +128,68 @@ def test_fetch_season_paginates_and_saves_raw_and_coverage(tmp_path, monkeypatch
     )
     assert len(raw["pages"]) == 2
     assert raw["pages"][0]["data"]["Page"]["media"][0]["id"] == 1
+
+
+def test_season_candidates_keep_rung_c_features_and_relations():
+    candidates = season_candidates(
+        [
+            {
+                "id": 101,
+                "idMal": 201,
+                "type": "ANIME",
+                "title": {"english": "New Show"},
+                "format": "TV",
+                "episodes": 12,
+                "source": "MANGA",
+                "genres": ["Drama"],
+                "tags": [
+                    {
+                        "name": "Time Travel",
+                        "rank": 70,
+                        "isGeneralSpoiler": False,
+                        "isMediaSpoiler": False,
+                    }
+                ],
+                "season": "WINTER",
+                "seasonYear": 2027,
+                "startDate": {"year": 2027, "month": 1, "day": 5},
+                "description": "A plot.",
+                "studios": {
+                    "edges": [
+                        {
+                            "isMain": True,
+                            "node": {"name": "Studio"},
+                        }
+                    ]
+                },
+                "averageScore": 82,
+                "popularity": 1000,
+                "relations": {
+                    "edges": [
+                        {
+                            "relationType": "PREQUEL",
+                            "node": {
+                                "id": 99,
+                                "idMal": 199,
+                                "type": "ANIME",
+                                "format": "TV",
+                                "title": {"english": "Earlier Show"},
+                            },
+                        }
+                    ]
+                },
+            }
+        ]
+    )
+
+    candidate = candidates.iloc[0]
+    assert candidate["mal_id"] == 201
+    assert candidate["main_studio"] == "Studio"
+    assert candidate["prequel_anilist_ids"] == [99]
+    assert candidate["is_sequel"]
+    assert candidate["recv_average_score"] == 82
+    assert candidate["recv_popularity"] == 1000
+    assert candidate["relations"][0]["relation_type"] == "PREQUEL"
 
 
 def test_data_report_includes_requested_analysis_and_match_failures(tmp_path):

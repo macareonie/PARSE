@@ -29,28 +29,34 @@ def _as_list(value: object) -> list:
 def build_relations_table(
     ratings: pd.DataFrame,
     metadata: pd.DataFrame,
+    include_holdout: bool = False,
 ) -> pd.DataFrame:
     """Build normalized anime-to-anime relations from raw interim records."""
     normalized_ratings = standardize_columns(ratings)
     normalized_metadata = standardize_columns(metadata)
     rated_scores = dict(zip(normalized_ratings["mal_id"], normalized_ratings["score"]))
-    release_years = pd.to_numeric(
-        normalized_metadata["release_date"]
-        .astype("string")
-        .str.extract(r"^(\d{4})")[0],
-        errors="coerce",
-    )
-    _, holdout_years = get_evaluation_years()
-    holdout = normalized_metadata.loc[release_years.isin(holdout_years)]
-    holdout_mal_ids = set(pd.to_numeric(holdout["mal_id"], errors="coerce").dropna())
-    holdout_anilist_ids = set(
-        pd.to_numeric(holdout["anilist_id"], errors="coerce").dropna()
-    )
+    holdout_mal_ids: set[int] = set()
+    holdout_anilist_ids: set[int] = set()
+    if not include_holdout:
+        release_years = pd.to_numeric(
+            normalized_metadata["release_date"]
+            .astype("string")
+            .str.extract(r"^(\d{4})")[0],
+            errors="coerce",
+        )
+        _, holdout_years = get_evaluation_years()
+        holdout = normalized_metadata.loc[release_years.isin(holdout_years)]
+        holdout_mal_ids = set(
+            pd.to_numeric(holdout["mal_id"], errors="coerce").dropna().astype(int)
+        )
+        holdout_anilist_ids = set(
+            pd.to_numeric(holdout["anilist_id"], errors="coerce").dropna().astype(int)
+        )
 
     relation_rows = []
     for record in normalized_metadata.to_dict("records"):
         mal_id = record.get("mal_id")
-        if mal_id is None or pd.isna(mal_id) or mal_id in holdout_mal_ids:
+        if mal_id is None or pd.isna(mal_id) or int(mal_id) in holdout_mal_ids:
             continue
         mal_id = int(mal_id)
         for relation in _as_list(record.get("relations")):
@@ -67,8 +73,11 @@ def build_relations_table(
             if related_anilist_id is not None:
                 related_anilist_id = int(related_anilist_id)
             if (
-                related_mal_id in holdout_mal_ids
-                or related_anilist_id in holdout_anilist_ids
+                (related_mal_id is not None and int(related_mal_id) in holdout_mal_ids)
+                or (
+                    related_anilist_id is not None
+                    and int(related_anilist_id) in holdout_anilist_ids
+                )
             ):
                 continue
 

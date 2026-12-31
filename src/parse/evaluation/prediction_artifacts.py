@@ -64,6 +64,36 @@ def build_prediction_table(
     return predictions
 
 
+def build_recommendation_table(
+    candidates: pd.DataFrame,
+    training_titles: pd.DataFrame,
+    predicted_scores: np.ndarray,
+    *,
+    model_name: str,
+    run_id: str,
+    season: str,
+    season_year: int,
+    random_seed: int,
+) -> pd.DataFrame:
+    order = rank_order(predicted_scores, random_seed + season_year)
+    ranks = np.empty(len(order), dtype=int)
+    ranks[order] = np.arange(1, len(order) + 1)
+
+    recommendations = candidates.copy()
+    recommendations["run_id"] = run_id
+    recommendations["model_name"] = model_name
+    recommendations["season"] = season.upper()
+    recommendations["season_year"] = season_year
+    recommendations["random_seed"] = random_seed
+    recommendations["predicted_score"] = predicted_scores
+    recommendations["rank"] = ranks
+    recommendations["prequel_known"] = _prequel_known_flags(
+        training_titles,
+        candidates,
+    )
+    return recommendations.sort_values("rank", ignore_index=True)
+
+
 def save_predictions(predictions: pd.DataFrame, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.exists():

@@ -201,6 +201,55 @@ def test_relation_builder_excludes_holdout_title_edges():
     assert relations.empty
 
 
+def test_all_title_tables_include_holdout_without_changing_frozen_ids(tmp_path):
+    ratings = pd.DataFrame(
+        [
+            {"MAL ID": 123, "Score": 8},
+            {"MAL ID": 456, "Score": 9},
+        ]
+    )
+    metadata = pd.DataFrame(
+        [
+            _metadata_row(
+                123,
+                10,
+                "2023-01-01",
+                [
+                    {
+                        "relationType": "PREQUEL",
+                        "malId": 456,
+                        "aniListId": 20,
+                        "type": "ANIME",
+                    }
+                ],
+            ),
+            _metadata_row(456, 20, "2024-01-01"),
+        ]
+    )
+    development_relations = build_relations_table(ratings, metadata)
+    prepare_processed_titles(ratings, metadata, development_relations, tmp_path)
+    frozen_path = tmp_path / "frozen_holdout_ids.csv"
+    frozen_before = frozen_path.read_bytes()
+
+    all_relations = build_relations_table(
+        ratings,
+        metadata,
+        include_holdout=True,
+    )
+    all_titles = prepare_processed_titles(
+        ratings,
+        metadata,
+        all_relations,
+        processed_dir=tmp_path,
+        include_holdout=True,
+    )
+
+    assert set(all_titles["mal_id"]) == {123, 456}
+    assert all_titles["is_holdout"].tolist() == [False, True]
+    assert all_relations["relation_type"].tolist() == ["PREQUEL"]
+    assert frozen_path.read_bytes() == frozen_before
+
+
 def test_freezes_holdout_ids_once_and_returns_development_rows(tmp_path):
     ratings = pd.DataFrame(
         [

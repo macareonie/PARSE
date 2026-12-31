@@ -54,8 +54,9 @@ def prepare_processed_titles(
     metadata: pd.DataFrame,
     relations: pd.DataFrame,
     processed_dir: str | Path | None = None,
+    include_holdout: bool = False,
 ) -> pd.DataFrame:
-    """Build the finalized development title table from interim source tables."""
+    """Build the finalized title table, excluding holdout rows by default."""
     tags_by_mal_id = frequent_tag_names_by_id(metadata.to_dict("records"))
     normalized_ratings = standardize_columns(ratings).drop(
         columns=list(get_reception_columns()),
@@ -94,6 +95,8 @@ def prepare_processed_titles(
     titles = add_franchise_features(titles, relations)
     titles = rename_reception_columns(titles)
 
+    if include_holdout:
+        return titles.copy()
     _freeze_holdout_ids(titles, processed_dir)
     return titles.loc[~titles["is_holdout"]].drop(columns="is_holdout").copy()
 

@@ -87,6 +87,17 @@ frozen once in `data/processed/frozen_holdout_ids.csv`; do not open or use that
 file until final testing. Raw and interim tag and relation records remain
 unchanged.
 
+For the final holdout evaluation and seasonal predictions, create separate
+processed tables containing all rated titles, including holdout titles:
+
+```powershell
+uv run python -m parse.data_prep.prepare_tables --include-holdout
+```
+
+This writes `rated_titles_all.parquet` and `title_relations_all.parquet` under
+`data/processed/`. It does not update or use the frozen holdout-ID file; keep
+using the regular processed table for development and rolling-origin runs.
+
 Rolling-origin splits are generated in memory from the development table:
 training includes all formats released before each test year, while test
 includes only `eval_eligible` titles from that year. The year is derived from
@@ -160,6 +171,49 @@ sorted by absolute coefficient magnitude.
 
 ```powershell
 uv run python -m parse.evaluation.runner --model logistic_c
+```
+
+The final rung-C workflow uses the configured regularization value (`C=0.1`)
+and keeps backtest, holdout, and seasonal prediction as separate modes. Without
+`--year`, backtest runs all configured rolling-origin years and appends to the
+same development results history as the runner. An optional single-year
+backtest also uses the same rolling-origin evaluator:
+
+```powershell
+uv run python -m parse.evaluation.predict --mode backtest
+uv run python -m parse.evaluation.predict --mode backtest --year 2023
+```
+
+Holdout mode fits once on all titles released before the first configured
+holdout year, then evaluates eligible titles in each configured holdout year.
+It saves metrics to `results/holdout_results.csv` and per-title predictions to
+`results/predictions/`:
+
+```powershell
+uv run python -m parse.evaluation.predict --mode holdout
+```
+
+Season mode fetches fresh AniList data (including relations), trains rung C on
+the all-title table, and saves ranked recommendations to
+`results/recommendations/`. Candidates already rated are excluded when either
+their MAL ID or AniList ID matches a rated title. Raw responses and normalized
+candidate rows are preserved under `data/raw/anilist/` and `data/interim/`:
+
+```powershell
+uv run python -m parse.evaluation.predict --mode season --season WINTER --year 2027
+```
+
+Use `--all-titles PATH` or `--development-titles PATH` to select alternate
+processed tables, `--data-dir PATH` to change the data root, and `--output PATH`
+to choose a metrics-history file for backtest or holdout mode.
+
+Export a compact CSV containing only the top five titles and release dates from
+a saved recommendation file. By default, the CSV is saved beside the Parquet
+input with `_top5.csv` appended to its name; use `--output PATH` to choose
+another destination:
+
+```powershell
+uv run python -m parse.evaluation.recommendation_shortlist --input PATH
 ```
 
 `logistic_e` adds synopsis text to rung D. It strips HTML and normalizes
@@ -300,8 +354,8 @@ material, staff, budget, and production committee.
 
 ### Fetching a seasonal show list
 
-Fetch the upcoming Winter 2027 TV anime and calculate which live-evaluation
-features are available:
+Fetch a seasonal TV anime list and calculate which live-evaluation features
+are available independently of prediction:
 
 ```powershell
 uv run python -m parse.data_prep.fetch_season

@@ -21,7 +21,7 @@
   },
   "overlap_top_n": 3,
 
-  "regularization_C": 0.3,
+  "regularization_C": 0.1,
   "onehot_encoder_min_freq": 3,
   "multilabel_encoder_min_freq": 5
 }
