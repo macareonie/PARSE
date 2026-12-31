@@ -23,7 +23,7 @@ from .run_history import append_results, new_run_id
 from .runner import MODEL_REGISTRY, _model_input, evaluate_rolling_origin
 
 
-MODEL_NAME = "overlap"
+MODEL_NAME = "logistic_c"
 
 
 def _read_titles(path: Path) -> pd.DataFrame:

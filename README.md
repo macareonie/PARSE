@@ -64,6 +64,10 @@ uv run python -m parse.evaluation.predict --mode holdout
 uv run python -m parse.evaluation.predict --mode season --season WINTER --year 2027
 ```
 
-The holdout is intended as a final check, not a tuning set. Generated tables
-and prediction files live under `data/` and `results/`; they are experiment
-artifacts and not indicative of ac
+Generated tables and prediction files live under `data/` and `results/`; they are experiment
+artifacts. To get a readable csv file with the top 5 recommendations for a season, run:
+
+```powershell
+uv run python -m parse.evaluation.predict --mode season --season WINTER --year 2027
+uv run python -m parse.evaluation.recommendation_shortlist.py --input /path/to/parquetfile/of/full/ranking/
+```
