@@ -1,387 +1,69 @@
 # PARSE
 
-Personal Anime Recommender System Experiment
+Personal Anime Recommender System Experiment - Currently uses a logistic regression model to rank new season's anime listings according to my existing ratings and preferences
 
 ## Motivation
 
-Embarked on learning recommender systems some time back but did not achieve much other than an algortihm rule based system utilizing Jaccard similarity which had middling performance
+Embarked on learning recommender systems some time back but did not achieve much other than an algorithm rule based system utilizing Jaccard similarity which had middling performance
 
 Recently had some personal refresher on AI/ML concepts and during some project ideation, I decided to reopen the project and start again, committing to leveraging ML models given that the small quantity of personal rated data should pose no issue with regards to local training (Original reason for stopping with algorithm rule based previously amongst other reasons)
 
+p.s. Big misconception on how much compute an ML model required prior. Probably should have looked more into it before closing the previous project so early. The current logistic regression model only involves a single layer and runs quickly locally with no issue
+
 ## Caveats
 
-Personal rated data is inherently skewed in the sense that they only include titles I chose to watch AND complete in entirety; Personal preference inferred and in turn the suggested reccomendations will be based of such titles and may not fully capture my true taste as the model can only compare against items I "like" and not against items I "dislike"
+Personal rated data is inherently skewed in the sense that they only include titles I chose to watch AND complete in entirety; Personal preference inferred and in turn the suggested recomendations will be based of such titles and may not fully capture my true taste as the model can only compare against items I "like" and not against items I "dislike"
 
-Majority of titles were rated in post, some even a few years after completing them and may not capture my enjoyment AT the time as accurately. Taste drift is most definitely as inssue to consider. With the exclusion of exact start and end date of each title's completion, the release date of each is used across all titles during training via rolling origin
+Majority of titles were rated in post, some even a few years after completing them and may not capture my enjoyment AT the time as accurately. Taste drift is most definitely an issue to consider.
 
-## Data Preparation
+## Possible extensions
 
-### Parsing a MyAnimeList export
+- Rather than ranking based on probability of a title being liked (predicted score of 8 and above), predict the actual score of new titles
+- Collaborative filtering using public user rating data or a hybrid with current content based one (Data quality, availability, how often it is updated + cold start problem)
+- Use a language model as the predictor (Data contamination + Small context of LLM insufficient for all personal rating data)
+- An agent with tools such as access to personal ratings and an anime database
 
-Begins with a manually downloaded xml file containing personal rated data from my own account. Simply navigate to your own anime list and export it as an xml file (requires unzipping after download)
+## Project notes
 
-`parse_mal_export` returns a pandas DataFrame of rated completed titles and a
-separate list of MAL IDs for titles marked Plan to Watch:
+- [Data preparation](docs/data.md) — source data, enrichment, and cleaning
+  choices.
+- [Evaluation](docs/evaluation.md) — time splits, metrics, and controls.
+- [Models](docs/models.md) — baselines, feature rungs, and experiment notes.
+- [Seasonal predictions](docs/seasons.md) — saved picks and eventual outcomes.
 
-```python
-from parse.data_prep.parse_mal_export import parse_mal_export
+Archived notes are kept under [`docs/archive/`](docs/archive/).
 
-ratings, plan_to_watch_ids = parse_mal_export("data/raw/raw_data.xml")
-```
+## Current workflow
 
-Other recognized statuses are ignored. Unexpected statuses or scores outside
-the MAL 0-10 range raise a `ValueError`.
+Raw MyAnimeList XML file is manually exported and downloaded from their official site under my own profile.
 
-This separates the titles, isolating all valid rated titles for further processing and the plan-to-watch titles for other uses (if applicable)
-
-### Enhancing rated titles data
-
-Run the AniList enrichment pipeline after parsing. The full run caches each raw
-AniList response so it can be reused without repeating requests:
+Additional metadata is queried from Anilist and stored under `data/interim/` to enrich raw MAL data using:
 
 ```powershell
 uv run python -m parse.data_prep.enrich_titles
 ```
 
-To try the first five rated titles before processing the full list:
-
-```powershell
-uv run python -m parse.data_prep.enrich_titles --limit 5
-```
-
-Sample outputs use `_sample` filenames and do not replace the full processed
-dataset. Use `--xml PATH` to select a different MAL export.
-
-Enrichment writes the source ratings and normalized AniList metadata to
-`data/interim/`, and full API response caches to `data/raw/anilist/`. Failed
-requests and missing matches are recorded in
-`data/interim/anilist_failures.jsonl`; failed requests are retried on a later
-run, while successful responses (including no-match responses) are loaded from
-cache.
-
-If existing interim metadata predates the reception fields, rerun enrichment
-before preparing tables. It re-extracts `averageScore` and `popularity` from
-the cached AniList responses, so already cached titles do not require new API
-requests.
-
-The interim metadata keeps full tags and relations. Build the processed tables
-separately from those saved interim files:
+After parsing MAL input and data enrichment, the processed tables that exclude holdout rows to be used for training can be built using:
 
 ```powershell
 uv run python -m parse.data_prep.prepare_tables
 ```
 
-Use `--sample` to prepare files generated by enrichment with `--limit`. The
-table-preparation step creates the compact title and anime-relation tables.
-Processed columns use snake*case, reception fields use the configured `recv*`prefix, and title tags exclude spoilers, require AniList rank 60 or higher,
-and are retained only when found in at least five rated titles across all
-formats. The relation table retains anime-to-anime relations (including side
-stories) and adds`prequel_rated_score`where the related title is rated.`franchise.py` supplies the franchise and relationship features used in the
-title table without handling table persistence or holdout filtering.
-
-The preparation step adds `release_year`, `eval_eligible` (TV with a known
-release year), `franchise_id`, `is_sequel`, `prequel_anilist_id`, and
-`prequel_anilist_ids` (all prequel IDs for baseline lookup). Holdout titles
-from 2024–2026 are removed from the development table, and their MAL IDs are
-frozen once in `data/processed/frozen_holdout_ids.csv`; do not open or use that
-file until final testing. Raw and interim tag and relation records remain
-unchanged.
-
-For the final holdout evaluation and seasonal predictions, create separate
-processed tables containing all rated titles, including holdout titles:
+Final training that includes the holdout titles uses a separate table:
 
 ```powershell
 uv run python -m parse.data_prep.prepare_tables --include-holdout
 ```
 
-This writes `rated_titles_all.parquet` and `title_relations_all.parquet` under
-`data/processed/`. It does not update or use the frozen holdout-ID file; keep
-using the regular processed table for development and rolling-origin runs.
-
-Rolling-origin splits are generated in memory from the development table:
-training includes all formats released before each test year, while test
-includes only `eval_eligible` titles from that year. The year is derived from
-`release_date`, not an existing `release_year` value. Default test years and
-frozen holdout years are configured in `configs/project.json`; requesting a
-holdout year as a test year raises an error.
-
-```python
-import pandas as pd
-
-from parse.evaluation.rolling_origin import rolling_origin_splits
-
-titles = pd.read_parquet("data/processed/rated_titles.parquet")
-for year, train, test in rolling_origin_splits(titles):
-    print(year, len(train), len(test))
-```
-
-Input MAL IDs must be unique. Each split also checks that its latest training
-release date precedes the earliest test release date.
-
-### Constant baseline
-
-Run the constant baseline across the configured rolling-origin years:
-
-```powershell
-uv run python -m parse.evaluation.runner
-```
-
-For each split, the constant model predicts the training liked-title rate.
-The results contain Precision@5, lift, ROC AUC, and title/base-rate counts.
-Ties are broken by seeded random ordering, so repeated runs are reproducible.
-Pooled precision and base rate give each test year equal weight; pooled lift
-compares those two values. Pooled ROC AUC weights each year by its
-within-year positive-negative pair count. A one-class year has an undefined
-ROC AUC.
-
-Choose a model with `--model`; available models are listed in the runner's
-`MODEL_REGISTRY`. The genre baseline learns the training liked rate for each
-genre and averages those rates for titles with multiple genres. Unknown or
-missing genres use the overall training liked rate:
-
-```powershell
-uv run python -m parse.evaluation.runner --model genre
-```
-
-The shared logistic-regression pipeline is configured by feature groups.
-`logistic_a` uses only genres as multi-hot features. `logistic_b` adds AniList
-source, format, season, and main studio as one-hot categorical features. Its
-`ColumnTransformer` and classifier are fitted separately on each rolling split's
-training rows; categories not observed in training are ignored. The same model
-supports multi-label, categorical, binary, and numeric column groups for later
-rungs. Each multi-label column, such as genres or tags, is encoded independently
-and its transformed feature names include the source column.
-The preparation step derives `main_studio` from the first AniList studio marked
-`isMain`; titles without a main studio get a missing value.
-
-```powershell
-uv run python -m parse.evaluation.runner --model logistic_a
-uv run python -m parse.evaluation.runner --model logistic_b
-```
-
-`logistic_c` adds the `is_sequel` flag and two prequel features. For each
-rolling split, `prequel_known` indicates whether any linked prequel is in that
-split's training rows, and `prequel_liked` is the mean of those prequels'
-training liked labels (zero when none are known). Prequel IDs and AniList IDs
-are used only to derive these values, not as model features; franchise IDs are
-not encoded as numeric values. Binary relationship flags remain unscaled;
-`prequel_liked` uses the numeric scaler. After fitting a logistic model,
-`get_coefficients()` returns its transformed feature names and coefficients,
-sorted by absolute coefficient magnitude.
-
-```powershell
-uv run python -m parse.evaluation.runner --model logistic_c
-```
-
-The final rung-C workflow uses the configured regularization value (`C=0.1`)
-and keeps backtest, holdout, and seasonal prediction as separate modes. Without
-`--year`, backtest runs all configured rolling-origin years and appends to the
-same development results history as the runner. An optional single-year
-backtest also uses the same rolling-origin evaluator:
+Run a rolling-origin evaluation, evaluate the holdout, or refresh a season's
+ranked recommendations with prediction model based on logistic regression model with rung C:
 
 ```powershell
 uv run python -m parse.evaluation.predict --mode backtest
-uv run python -m parse.evaluation.predict --mode backtest --year 2023
-```
-
-Holdout mode fits once on all titles released before the first configured
-holdout year, then evaluates eligible titles in each configured holdout year.
-It saves metrics to `results/holdout_results.csv` and per-title predictions to
-`results/predictions/`:
-
-```powershell
 uv run python -m parse.evaluation.predict --mode holdout
-```
-
-Season mode fetches fresh AniList data (including relations), trains rung C on
-the all-title table, and saves ranked recommendations to
-`results/recommendations/`. Candidates already rated are excluded when either
-their MAL ID or AniList ID matches a rated title. Raw responses and normalized
-candidate rows are preserved under `data/raw/anilist/` and `data/interim/`:
-
-```powershell
 uv run python -m parse.evaluation.predict --mode season --season WINTER --year 2027
 ```
 
-Use `--all-titles PATH` or `--development-titles PATH` to select alternate
-processed tables, `--data-dir PATH` to change the data root, and `--output PATH`
-to choose a metrics-history file for backtest or holdout mode.
-
-Export a compact CSV containing only the top five titles and release dates from
-a saved recommendation file. By default, the CSV is saved beside the Parquet
-input with `_top5.csv` appended to its name; use `--output PATH` to choose
-another destination:
-
-```powershell
-uv run python -m parse.evaluation.recommendation_shortlist --input PATH
-```
-
-`logistic_e` adds synopsis text to rung D. It strips HTML and normalizes
-whitespace, encodes non-empty synopses with the pretrained
-`sentence-transformers/all-MiniLM-L6-v2` model, and represents missing synopsis
-text with a zero embedding. The model weights are downloaded on first use and
-inference runs locally. Each rolling split fits seeded 20-component PCA and
-scales the resulting components using that split's training rows only. The
-embedding model is reused from the local cache; reruns still refit PCA on each
-training split.
-
-```powershell
-uv run python -m parse.evaluation.runner --model logistic_e
-```
-
-The prequel baseline looks up each title's prequels using only the current
-rolling split's training AniList IDs and liked labels. It averages known
-prequel labels, and falls back to the training liked rate when none are
-available. Prequel relations are retained as `prequel_anilist_ids`; rerun
-`parse.data_prep.prepare_tables` after updating the preparation code before
-evaluating this model:
-
-```powershell
-uv run python -m parse.evaluation.runner --model prequel
-```
-
-Reception fields are enabled only for reception baselines. `reception_score`
-uses the public average score, scaled from 0–100 to 0–1. `reception_popularity`
-is a separate ranking variant using the public popularity count, so its
-contribution can be compared independently rather than mixed with score. Missing
-values are filled with that round's training median. These are current public
-snapshots, not historical values:
-
-```powershell
-uv run python -m parse.evaluation.runner --model reception_score
-uv run python -m parse.evaluation.runner --model reception_popularity
-```
-
-The overlap baseline compares each candidate with liked titles from that split's
-training data, then averages its top three similarities. Genres and studios use
-Jaccard similarity, matching types score 1.0 and different types 0.5, and
-episode counts use a symmetric ratio similarity. The configured weights combine
-the feature similarities. Feature weights and the neighbor count are configured
-as `overlap_model_weights` and `overlap_top_n` in `configs/project.json`; removing
-a weight removes that feature from model inputs and scoring. Personal `score` is
-excluded because it is the target rating and unavailable for candidates; the
-remaining weights are redistributed proportionally.
-
-// v1
-// genres": 0.4,
-// "studio": 0.06666666666666667,
-// "type": 0.0666666666666667,
-// "episode_count": 0.066666666666667,
-// "recv_average_score": 0.2,
-// "recv_popularity": 0.2
-
-// v2
-// genres": 0.4,
-// "studio": 0.15,
-// "type": 0.15,
-// "episode_count": 0.1,
-// "recv_average_score": 0.2,
-
-// final
-// "genres": 0.5,
-// "studio": 0.2,
-// "type": 0.1,
-// "recv_average_score": 0.2
-
-```powershell
-uv run python -m parse.evaluation.runner --model overlap
-```
-
-Results are appended to `results/constant_baseline.csv` by default, with a
-unique run ID and `model_name`, preserving earlier runs. Use `--output PATH` to
-choose another history file. Models declare their allowed input columns. The
-evaluator rejects `score`, `liked`, `status`, `prequel_score_full`, and
-`prequel_rated_score`; reception features must use the `recv_` prefix and
-require the model to explicitly opt in with `allow_reception_features = True`.
-
-Repeat evaluations with `--repeat N`; each run uses a successive random seed
-for reproducible tie-breaking. Use `--shuffle-labels` for a label-randomization
-control, which permutes only the training labels within each rolling-origin
-split while leaving features and test labels unchanged. Control runs append to
-`results/control_results.csv` by default; `--control-output PATH` changes that
-destination. Each evaluation run also writes one Parquet file under
-`results/predictions/` (change with `--predictions-dir PATH`). Each row is a
-held-out title with its metadata, actual score/liked label, predicted score,
-deterministic rank and top-k selection, plus the run ID. `prequel_known` marks
-whether that title has at least one prequel in that split's training rows; it
-is nullable when prequel metadata is unavailable. Use `run_id` to join a
-prediction file to its metric rows in the results history. Control prediction
-files are prefixed with `control_`.
-
-To compare AUC separately for candidates with a prequel known in that test
-year's training rows versus those without one, summarize the saved prediction
-files:
-
-```powershell
-uv run python -m parse.evaluation.prediction_groups
-```
-
-The script writes yearly rows and a pooled row for each model, run, and group
-to `results/prequel_group_metrics.csv`. Pooled AUC combines within-year AUCs
-weighted by each group's liked × not-liked pair count, so it does not compare
-prediction scores across years. The table also includes title count, liked
-count, base rate, and pair count; one-class yearly groups have an undefined AUC.
-Use `--input PATH` to summarize one Parquet file or another prediction
-directory, and `--output PATH` to choose the summary location. The counts
-describe group size and class balance; they are not a statistical significance
-test.
-
-| Field                      | Why is this added                                                 | Known before airing    |
-| -------------------------- | ----------------------------------------------------------------- | ---------------------- |
-| Genres                     | Overarching themes of each anime title                            | Yes                    |
-| Tags                       | Specific labels for each anime title                              | Yes but not all        |
-| Studio                     | Production studio affects animation/overall quality               | Yes                    |
-| Format, Episode Count      | Story pacing and One-off shows have relevance to a rating         | Yes                    |
-| Release date and season    | Nostalgia, Quality, Art style, Competition all are big factors    | Yes                    |
-| Synopsis                   | Brief (or not) summary and description of the title               | Usually but not always |
-| Relations (prequel/sequel) | Similar titles be it continuations or flashbacks can skew ratings | Yes                    |
-| Public score, popularity   | Wider average fan opinion vs contrarian                           | No                     |
-| Source material            | Adaptation medium may affect structure and pacing                 | Usually                |
-
-AniList score and popularity are current snapshots, not historical values, so
-they can leak future audience reception into a time-based evaluation. Consider
-excluding them from model features (or explicitly treating them as
-non-time-aware baselines). Metadata such as tags, synopsis, studios, and
-relations can also be edited over time; the cached responses preserve the
-snapshot used for each run. AniList tags include spoiler flags, which are kept
-so they can be filtered for a specific modeling task.
-
-The MAL export already provides type and episode count. The AniList format and
-episode count are retained separately for comparison, but use the MAL values as
-the primary source unless a discrepancy is intentional. Studio is a possible
-signal, not a direct measure of quality; it can be confounded by source
-material, staff, budget, and production committee.
-
-### Fetching a seasonal show list
-
-Fetch a seasonal TV anime list and calculate which live-evaluation features
-are available independently of prediction:
-
-```powershell
-uv run python -m parse.data_prep.fetch_season
-```
-
-The command saves paginated raw AniList responses to
-`data/raw/anilist/season_winter_2027.json`, per-show availability flags to
-`data/processed/winter_2027_feature_coverage.csv`, and feature fill rates to
-`data/processed/winter_2027_feature_coverage_summary.csv`. Override the season
-with `--year 2027 --season SPRING`. Only AniList's TV format is included,
-matching the seasonal-series evaluation scope.
-
-### Dataset analysis
-
-Generate the Markdown report after building the processed titles table and
-fetching the season list:
-
-```powershell
-uv run python -m parse.data_prep.data_report
-```
-
-The report is saved to `results/data_analysis.md` and includes format, year,
-and season counts; score and liked-title distributions by release year;
-TV-only and liked-title counts by year; filtered tags per TV title by release
-year alongside Winter 2027; prequel-rating coverage; missing fields; AniList
-match failures and their logged reasons; and the Winter 2027 per-feature
-coverage tables. Tag counts exclude general/media spoilers and tags ranked
-below 60. The report uses the project's defined `liked = 1` threshold of score
-8 or higher.
+The holdout is intended as a final check, not a tuning set. Generated tables
+and prediction files live under `data/` and `results/`; they are experiment
+artifacts and not indicative of ac
